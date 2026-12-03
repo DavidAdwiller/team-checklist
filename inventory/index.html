@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '11'; // при каждом обновлении менять вместе с version.json
+const APP_V = '12'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -677,7 +677,7 @@ async function renderAdmin() {
   const t = S.adminTab;
   $('#app').innerHTML = `
   <header class="top"><div class="row"><h1>Инвентаризация · админ</h1><button class="ghost sm" id="lo">Выйти</button></div></header>
-  <div class="wrap"><div class="tabs">${[['points', 'Точки'], ['users', 'Пользователи'], ['export', 'Выгрузка'], ['registry', 'Реестр'], ['pw', 'Пароль']]
+  <div class="wrap"><div class="tabs">${[['points', 'Точки'], ['users', 'Пользователи'], ['export', 'Выгрузка'], ['labels', 'Наклейки'], ['registry', 'Реестр'], ['pw', 'Пароль']]
     .map(([k, n]) => '<button class="sm ' + (k === t ? 'on' : '') + '" data-tab="' + k + '">' + n + '</button>').join('')}</div><div id="adm"></div></div>`;
   $('#lo').onclick = logout;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.adminTab = b.dataset.tab; renderAdmin(); });
@@ -686,6 +686,7 @@ async function renderAdmin() {
     if (t === 'points') admPoints(box);
     else if (t === 'users') await admUsers(box);
     else if (t === 'export') admExport(box);
+    else if (t === 'labels') await admLabels(box);
     else if (t === 'registry') await admRegistry(box);
     else admPw(box);
   } catch (e) { box.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; }
@@ -750,12 +751,13 @@ function admExport(box) {
   $('#ex').onclick = async () => {
     try {
       const d = await rpc('fa_admin_export', { p_pw: S.auth.pin });
-      const rows = [['Тип', 'Код точки', 'Точка', 'Статус описи', 'Инв. №', 'Модель', 'Кол-во', 'Откуда (по учёту)', 'Комментарий']];
+      const L = d.labels || {};
+      const rows = [['Тип', 'Код точки', 'Точка', 'Статус описи', 'Инв. №', 'Наклейка', 'Модель', 'Кол-во', 'Откуда (по учёту)', 'Комментарий']];
       d.points.forEach(p => {
         const st = p.status === 'closed' ? 'закрыта' : 'идёт';
-        p.moved.forEach(x => rows.push(['Перемещение', p.code, p.name, st, x.inv, x.model, 1, (x.from || '') + ' ' + (x.from_name || ''), '']));
-        p.shortage.forEach(x => rows.push(['Недостача', p.code, p.name, st, x.invs.join(', '), x.model, x.qty, '', x.nolabel ? 'без наклейки найдено ' + x.nolabel : '']));
-        p.surplus.forEach(x => rows.push(['Излишек', p.code, p.name, st, x.inv || '', x.model, x.qty, '', ({ unknown: 'номера нет в реестре', custom: 'нет в справочнике', nolabel: 'без наклейки сверх учёта', qty: 'больше, чем по учёту' }[x.kind] || '') + (x.note ? '; ' + x.note : '') + (x.photo ? '; фото: ' + photoUrl(x.photo) : '')]));
+        p.moved.forEach(x => rows.push(['Перемещение', p.code, p.name, st, x.inv, L[x.inv] || '', x.model, 1, (x.from || '') + ' ' + (x.from_name || ''), '']));
+        p.shortage.forEach(x => rows.push(['Недостача', p.code, p.name, st, x.invs.join(', '), x.invs.map(i => L[i]).filter(Boolean).join(', '), x.model, x.qty, '', x.nolabel ? 'без наклейки найдено ' + x.nolabel : '']));
+        p.surplus.forEach(x => rows.push(['Излишек', p.code, p.name, st, x.inv && !/^0312\d{5}$/.test(x.inv) ? x.inv : '', x.inv && /^0312\d{5}$/.test(x.inv) ? x.inv : '', x.model, x.qty, '', ({ unknown: 'номера нет в реестре', custom: 'нет в справочнике', nolabel: 'без наклейки сверх учёта', qty: 'больше, чем по учёту' }[x.kind] || '') + (x.note ? '; ' + x.note : '') + (x.photo ? '; фото: ' + photoUrl(x.photo) : '')]));
       });
       const csv = '﻿' + rows.map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';')).join('\r\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -763,6 +765,29 @@ function admExport(box) {
       toast('Строк: ' + (rows.length - 1), 'ok');
     } catch (e) { toast(e.message, 'bad'); }
   };
+}
+
+async function admLabels(box) {
+  box.innerHTML = `<input id="lq" placeholder="Поиск: наклейка, инв. номер, название или точка" autocomplete="off"><div id="ll" style="margin-top:8px"></div>`;
+  const draw = async q => {
+    try {
+      const d = await rpc('fa_admin_labels', { p_pw: S.auth.pin, p_q: q });
+      if (($('#lq') || {}).value.trim() !== q) return;
+      $('#ll').innerHTML = '<div class="sm mut" style="margin:4px">Привязано наклеек: ' + d.total + (q ? ' · найдено: ' + d.rows.length : '') + '</div>'
+        + (d.rows.map(x => `<div class="card" style="display:flex;gap:10px;align-items:center"><div style="flex:1">
+            <b>🏷 ${esc(x.label)}</b> → ${esc(x.inv)}<div class="sm">${esc(x.name)}</div>
+            <div class="sm mut">числится: ${esc(x.point)}${x.at ? ' · привязал ' + esc(x.by || '') + ' ' + esc(x.at) : ''}</div></div>
+            <button class="sm" data-unb="${esc(x.label)}">Отвязать</button></div>`).join('') || '<div class="card mut">Ничего не найдено</div>');
+      document.querySelectorAll('[data-unb]').forEach(b => b.onclick = async () => {
+        const lab = b.dataset.unb;
+        if (!confirm('Отвязать наклейку ' + lab + '? Отметка этой вещи в описи тоже снимется — её нужно будет отсканировать заново.')) return;
+        try { const r = await rpc('fa_admin_unbind', { p_pw: S.auth.pin, p_label: lab }); toast('Наклейка ' + lab + ' отвязана от ' + r.inv, 'ok'); draw($('#lq').value.trim()); }
+        catch (e) { toast(e.message, 'bad'); }
+      });
+    } catch (e) { $('#ll').innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; }
+  };
+  let t; $('#lq').oninput = e => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => draw(v), 250); };
+  draw('');
 }
 
 async function admRegistry(box) {
