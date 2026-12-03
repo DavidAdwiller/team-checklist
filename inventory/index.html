@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '10'; // при каждом обновлении менять вместе с version.json
+const APP_V = '11'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -192,7 +192,8 @@ async function openPoint(code, keepScroll) {
   const y = window.scrollY;
   const d = await rpc('fa_point', Object.assign(cred(), { p_point: code }));
   if (!S.cur || S.cur.code !== code) { S.extraModels = {}; S.extraCats = []; }
-  S.cur = { code, point: d.point, status: d.status, booked: d.booked, lines: d.lines };
+  S.cur = { code, point: d.point, status: d.status, booked: d.booked, lines: d.lines,
+    labelOf: new Map(d.booked.filter(b => b[2]).map(b => [b[0], b[2]]).concat(d.lines.filter(l => l.inv && l.label).map(l => [l.inv, l.label]))) };
   S.view = 'point'; renderPoint();
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
 }
@@ -237,9 +238,10 @@ function modelRow(md, c) {
   const nolabel = md.lines.filter(l => l.result === 'nolabel');
   const nl = nolabel.reduce((s, l) => s + l.qty, 0);
   const found = md.lines.filter(l => l.inv).length + nl;
-  const chips = md.booked.map(inv => '<span class="chip ' + (scanned.has(inv) ? 'ok' : '') + '">' + (scanned.has(inv) ? '✓ ' : '') + esc(inv) + '</span>').join('')
+  const lb = inv => S.cur.labelOf.has(inv) ? ' · 🏷' + esc(S.cur.labelOf.get(inv)) : '';
+  const chips = md.booked.map(inv => '<span class="chip ' + (scanned.has(inv) ? 'ok' : '') + '">' + (scanned.has(inv) ? '✓ ' : '') + esc(inv) + lb(inv) + '</span>').join('')
     + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv" title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
-        + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('')
+        + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('')
     + nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('');
   const cls = found >= md.booked.length ? 'ok' : 'bad';
   return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
@@ -379,13 +381,63 @@ async function doScan(code) {
   try {
     const r = await rpc('fa_scan', Object.assign(cred(), { p_point: S.cur.code, p_inv: code }));
     const m = r.model && S.models[r.model];
-    if (r.status === 'here') toast('✓ ' + r.inv + ' — ' + (m ? m.name : ''), 'ok');
+    if (r.status === 'here') toast('✓ ' + r.inv + (r.label ? ' 🏷' + r.label : '') + ' — ' + (m ? m.name : ''), 'ok');
     else if (r.status === 'moved') toast('→ ' + r.inv + ' числится: ' + (r.from || '') + '. Отмечено как перемещение', 'mv');
     else if (r.status === 'already') toast(r.inv + ' уже отмечен');
     else if (r.status === 'unknown') { stopScanner(); unknownFlow(r.inv); return; }
     else if (r.status === 'choose') { stopScanner(); chooseInv(r); return; }
+    else if (r.status === 'bind') { stopScanner(); bindFlow(r.label); return; }
     if (r.status !== 'already') await reload();
   } catch (e) { toast(e.message, 'bad'); }
+}
+
+// новая наклейка: привязать к карточке Armsoft
+function bindFlow(label) {
+  const taken = new Set(S.cur.booked.filter(b => b[2]).map(b => b[0]));
+  const done = new Set(S.cur.lines.filter(l => l.inv).map(l => l.inv));
+  const mine = S.cur.booked.filter(b => !taken.has(b[0]) && !done.has(b[0]))
+    .map(([inv, mid]) => ({ inv, mid, name: S.models[mid] ? S.models[mid].name : '' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const row = (inv, mid, name, sub) => { const m = S.models[mid], c = m ? S.catById[m.cat] : null;
+    return '<div class="it" data-bind="' + esc(inv) + '"><div class="mic">' + (m && m.photo ? '<img src="' + esc(photoUrl(m.photo)) + '" alt="">' : faIcon(c ? c.icon : 'box', 24)) + '</div>'
+      + '<div style="flex:1"><div>' + esc(name) + '</div><div class="sm mut">' + esc(inv) + (sub ? ' · ' + sub : '') + '</div></div></div>'; };
+  const sh = modal(`<h3>Новая наклейка 🏷 ${esc(label)}</h3>
+    <div class="sm mut">К какой вещи её клеим? Выберите — наклейка закрепится за карточкой навсегда.</div>
+    <input id="bq" placeholder="Поиск: название или старый инв. номер" style="margin-top:10px" autocomplete="off">
+    <div class="list" id="bl" style="margin-top:6px"></div>
+    <div id="bg" class="sm mut" style="margin-top:6px"></div>
+    <div class="card" style="margin-top:10px"><div class="sm mut">Вещи нет в реестре?</div>
+      <button id="bu" style="margin-top:6px">Добавить как излишек</button></div>
+    <div class="center" style="margin-top:10px"><button class="ghost" id="bx">Отмена</button></div>`);
+  const draw = async q => {
+    const qq = q.toLowerCase();
+    const loc = mine.filter(x => !q || x.name.toLowerCase().includes(qq) || x.inv.includes(q));
+    let html = loc.length ? '<div class="h2" style="margin:8px 0 4px">На этой точке, без наклейки</div>' + loc.slice(0, 60).map(x => row(x.inv, x.mid, x.name)).join('')
+      : '<div class="sm mut" style="padding:8px 0">На этой точке ничего не найдено</div>';
+    $('#bl', sh).innerHTML = html; bindRows();
+    if (q.length >= 2) {
+      try {
+        const d = await rpc('fa_search', Object.assign(cred(), { p_point: S.cur.code, p_q: q }));
+        const other = (d.rows || []).filter(x => !x.here && !x.label);
+        if (($('#bq', sh) || {}).value !== q) return;
+        if (other.length) { $('#bl', sh).insertAdjacentHTML('beforeend', '<div class="h2" style="margin:12px 0 4px">В других местах (будет перемещение)</div>'
+          + other.map(x => row(x.inv, x.model, x.name, 'числится: ' + esc(x.point))).join('')); bindRows(); }
+      } catch (e) {}
+    }
+  };
+  const bindRows = () => sh.querySelectorAll('[data-bind]').forEach(el => el.onclick = async () => {
+    try {
+      const r = await rpc('fa_bind', Object.assign(cred(), { p_point: S.cur.code, p_label: label, p_inv: el.dataset.bind }));
+      if (LABEL_SET) LABEL_SET.add(label);
+      closeModal();
+      toast(r.status === 'moved' ? '🏷 ' + label + ' → ' + r.inv + ', числится: ' + (r.from || '') + '. Перемещение' : '🏷 ' + label + ' → ' + r.inv + ' ✓', r.status === 'moved' ? 'mv' : 'ok');
+      await reload();
+    } catch (e) { toast(e.message, 'bad'); }
+  });
+  let t; $('#bq', sh).oninput = e => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => draw(v), 250); };
+  $('#bx', sh).onclick = closeModal;
+  $('#bu', sh).onclick = () => unknownFlow(label);
+  draw('');
 }
 
 // номер введён без нулей и подходит к нескольким карточкам
@@ -421,16 +473,18 @@ function unknownFlow(inv) {
 // Параллельно пробует штрихкод (BarcodeDetector / zxing-cpp) — что сработает первым.
 let scanner = null, lastCode = '', lastAt = 0, scanBusy = false;
 const SCAN_FORMATS = ['code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'codabar', 'qr_code', 'data_matrix'];
-let INV_SET = null, INV_BY_TRIM = null, ocrWorker = null, ocrLoading = null;
+let INV_SET = null, INV_BY_TRIM = null, LABEL_SET = null, ocrWorker = null, ocrLoading = null;
 
 async function loadInvs() {
   if (INV_SET) return;
   const d = await rpc('fa_inv_list', cred());
-  INV_SET = new Set(d.invs || []); INV_BY_TRIM = new Map();
+  INV_SET = new Set(d.invs || []); INV_BY_TRIM = new Map(); LABEL_SET = new Set(d.labels || []);
   (d.invs || []).forEach(i => { const k = i.replace(/^0+/, ''); INV_BY_TRIM.set(k, INV_BY_TRIM.has(k) ? null : i); });
 }
+const isLabel = t => /^0312\d{5}$/.test(t);
 // номер из реестра: точное совпадение, либо единственный с тем же числом без ведущих нулей
 function matchInv(t) {
+  if (isLabel(t)) return t;            // наша наклейка — привязанная или новая
   if (!INV_SET) return null;
   if (INV_SET.has(t)) return t;
   const m = INV_BY_TRIM.get(t.replace(/^0+/, ''));
@@ -527,10 +581,12 @@ async function openScanner() {
           frameNo++;
           grab(frameNo % 2 ? 1.5 : 2.5);
           const { data } = await ocrWorker.recognize(cv);
-          const tokens = (data.text || '').match(/\d{3,6}(?:-\d{1,3})?/g) || [];
+          const raw = data.text || '';
+          const lab = raw.replace(/[^0-9\n]/g, '').match(/0312\d{5}/g) || [];
+          const tokens = lab.length ? lab : (raw.match(/\d{3,9}(?:-\d{1,3})?/g) || []);
           const found = tokens.map(t => [t, matchInv(t)]);
           const ok = found.find(f => f[1]);
-          seen(found.length ? 'Вижу: ' + found.map(([t, m]) => m ? '<b style="color:var(--ok)">' + esc(m) + ' ✓</b>' : '<span class="mut">' + esc(t) + ' — нет в реестре</span>').join(', ') : '<span class="mut">Цифр не вижу</span>');
+          seen(found.length ? 'Вижу: ' + found.map(([t, m]) => m ? '<b style="color:var(--ok)">' + esc(m) + (isLabel(m) ? (LABEL_SET && LABEL_SET.has(m) ? ' 🏷 ✓' : ' 🏷 новая') : ' ✓') + '</b>' : '<span class="mut">' + esc(t) + ' — нет в реестре</span>').join(', ') : '<span class="mut">Цифр не вижу</span>');
           if (ok) {
             const now = Date.now();
             // засчитываем, когда тот же номер прочитан дважды подряд — защита от ошибочной цифры
