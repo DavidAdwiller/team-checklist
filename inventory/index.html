@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '12'; // при каждом обновлении менять вместе с version.json
+const APP_V = '13'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -239,9 +239,14 @@ function modelRow(md, c) {
   const nl = nolabel.reduce((s, l) => s + l.qty, 0);
   const found = md.lines.filter(l => l.inv).length + nl;
   const lb = inv => S.cur.labelOf.has(inv) ? ' · 🏷' + esc(S.cur.labelOf.get(inv)) : '';
-  const chips = md.booked.map(inv => '<span class="chip ' + (scanned.has(inv) ? 'ok' : '') + '">' + (scanned.has(inv) ? '✓ ' : '') + esc(inv) + lb(inv) + '</span>').join('')
-    + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv" title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
-        + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('')
+  // отмеченные номера кликабельны: меню «снять отметку / отвязать наклейку»
+  const lineOf = new Map(md.lines.filter(l => l.inv).map(l => [l.inv, l]));
+  const tap = l => closed() ? '' : ' data-mark="' + l.id + '" style="cursor:pointer"';
+  const edit = closed() ? '' : ' <span style="opacity:.6">✎</span>';
+  const chips = md.booked.map(inv => { const l = lineOf.get(inv);
+      return l ? '<span class="chip ok"' + tap(l) + '>✓ ' + esc(inv) + lb(inv) + edit + '</span>' : '<span class="chip">' + esc(inv) + lb(inv) + '</span>'; }).join('')
+    + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv"' + tap(l) + ' title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
+        + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + edit + '</span>').join('')
     + nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('');
   const cls = found >= md.booked.length ? 'ok' : 'bad';
   return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
@@ -288,6 +293,7 @@ function bindPoint() {
   $('#rs').onclick = showResults;
   const app = $('#app');
   app.querySelectorAll('[data-photo]').forEach(b => b.onclick = () => openPhoto(+b.dataset.photo));
+  app.querySelectorAll('[data-mark]').forEach(b => b.onclick = e => { e.stopPropagation(); markMenu(+b.dataset.mark); });
   app.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => {
     e.stopPropagation(); if (!confirm('Убрать эту отметку?')) return;
     await act(() => rpc('fa_delete_line', Object.assign(cred(), { p_point: S.cur.code, p_line: +b.dataset.del })));
@@ -389,6 +395,32 @@ async function doScan(code) {
     else if (r.status === 'bind') { stopScanner(); bindFlow(r.label); return; }
     if (r.status !== 'already') await reload();
   } catch (e) { toast(e.message, 'bad'); }
+}
+
+// меню отметки: снять отметку или отвязать наклейку (МОЛ своей точки и админ)
+function markMenu(lineId) {
+  const l = S.cur.lines.find(x => x.id === lineId); if (!l) return;
+  const m = l.model ? S.models[l.model] : null;
+  const label = S.cur.labelOf.get(l.inv) || l.label || null;
+  const what = { here: 'на месте', moved: 'перемещение — числится: ' + esc(l.from_name || l.from || ''), unknown: 'нет в реестре (излишек)' }[l.result] || '';
+  const sh = modal(`<h3>${esc(l.inv)}${label ? ' · 🏷' + esc(label) : ''}</h3>
+    <div class="sm">${esc(m ? m.name : (l.custom || ''))}</div><div class="sm mut" style="margin-bottom:12px">${what}${l.by ? ' · отметил: ' + esc(l.by) : ''}</div>
+    <button id="mm_del" style="width:100%;margin-bottom:8px">Снять отметку</button>
+    <div class="sm mut" style="margin:-2px 0 12px">Вещь снова станет «не найдена». Наклейка${label ? ' останется привязанной' : ''}.</div>
+    ${label ? `<button id="mm_unb" style="width:100%;margin-bottom:8px">Отвязать наклейку 🏷${esc(label)}</button>
+    <div class="sm mut" style="margin:-2px 0 12px">Наклейка освободится, отметка снимется. Потом отсканируйте наклейку и выберите правильную вещь.</div>` : ''}
+    <div class="center"><button class="ghost" id="mm_x">Отмена</button></div>`);
+  $('#mm_x', sh).onclick = closeModal;
+  $('#mm_del', sh).onclick = async () => {
+    try { await rpc('fa_delete_line', Object.assign(cred(), { p_point: S.cur.code, p_line: l.id })); closeModal(); toast('Отметка снята', 'ok'); await reload(); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
+  const ub = $('#mm_unb', sh); if (ub) ub.onclick = async () => {
+    if (!confirm('Отвязать наклейку ' + label + ' от ' + l.inv + '?')) return;
+    try { await rpc('fa_unbind', Object.assign(cred(), { p_point: S.cur.code, p_label: label }));
+      if (LABEL_SET) LABEL_SET.delete(label); closeModal(); toast('Наклейка ' + label + ' отвязана', 'ok'); await reload(); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
 }
 
 // новая наклейка: привязать к карточке Armsoft
