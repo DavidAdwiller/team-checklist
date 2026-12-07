@@ -189,6 +189,7 @@ function bindTime(id,cb){const hs=$('#'+id+'_h'),ms=$('#'+id+'_m');
 // ctx: {user_id,user_name,date,day(existing grouped day or null),readonly,lastRole}
 function dayForm(el,ctx,onSaved){
   const st=S.st, split=tmin(st.settings.split||'17:00'), taxi=+st.settings.taxi||0;
+  let taxiAfter=tmin(st.settings.taxi_after||'23:00');if(taxiAfter<tmin(st.settings.day_starts||'06:00'))taxiAfter+=1440;
   const roles=st.roles.filter(r=>r.active);
   const d=ctx.day;
   let start=d?hm(d.start):'', end=d?hm(d.end):'';
@@ -208,7 +209,7 @@ function dayForm(el,ctx,onSaved){
       return `<div class="slot"><div class="row"><div class="grow t">Смена ${p.sl} · ${hm(p.a)}–${hm(p.b)}</div><div class="b">${hrs(h)}</div></div>
         ${ctx.readonly?`<div class="mut" style="margin-top:4px">${esc(d?.slots[p.sl]?.role||'')}</div>`:`<select data-role="${p.sl}" style="margin-top:8px">${opts}</select>`}
         <div class="row small mut" style="margin-top:6px"><div class="grow">${rr?rateText(rr,h):''}</div><div class="b" style="color:var(--ink)">${money(pay)}</div></div></div>`}).join('');
-    const hasTaxi=parts.some(p=>p.sl===2);if(hasTaxi)tot+=taxi;
+    const hasTaxi=parts.length>0&&e>taxiAfter;if(hasTaxi)tot+=taxi;
     el.innerHTML=`
       ${ctx.readonly?'':`<div class="two"><div><label class="f">С</label>${timePick('fs',start)}</div><div><label class="f">До</label>${timePick('fe',end)}</div></div>`}
       ${ctx.readonly&&d?`<div class="big">${hm(d.start)}–${hm(d.end)}</div>`:''}
@@ -347,7 +348,8 @@ async function viewRoles(){
       <div class="mut small">${r.rate_type==='hour'?'Почасовая':'За смену · норма '+hrs(r.norm_hours)}${r.active?'':' · отключена'}</div></div>
       <div class="b">${money(r.rate)}${r.rate_type==='hour'?'<span class="mut small"> /ч</span>':''}</div></div></div>`).join(''):'<div class="empty">Ролей пока нет</div>')+
     `<div class="h2">Настройки</div><div class="card">
-      <label class="f">Такси за смену 2, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(st.settings.taxi)}">
+      <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(st.settings.taxi)}">
+      <label class="f">Такси даётся, если смена заканчивается позже</label>${timePick('sTaxiAfter',st.settings.taxi_after||'23:00')}
       <label class="f">Граница смен (смена 2 начинается с)</label>${timePick('sSplit',st.settings.split)}
       <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',st.settings.day_starts)}
       <div class="mut small" style="margin-top:4px">До этого времени ночная смена относится к предыдущему дню.</div>
@@ -355,7 +357,7 @@ async function viewRoles(){
   $('#addRole').onclick=()=>roleSheet(null);
   document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
   $('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['taxi',$('#sTaxi').value||'0'],['split',timeVal('sSplit')],['day_starts',timeVal('sDay')]])
+    for(const[k,v]of[['taxi',$('#sTaxi').value||'0'],['split',timeVal('sSplit')],['taxi_after',timeVal('sTaxiAfter')],['day_starts',timeVal('sDay')]])
       await rpc('pr_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
 }
