@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Смены и зарплата</title>
+<style>
+:root{--bg:#f5f5f2;--card:#fff;--ink:#1d1d1b;--mut:#6b6b66;--line:#e4e3de;--acc:#1f5fbf;--accbg:#e8effa;--ok:#1d7a46;--okbg:#e5f4ea;--warn:#a35a00;--warnbg:#fdf0dc;--bad:#b3261e;--badbg:#fbe7e5;--r:14px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 16px;min-height:46px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.okb{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:600}
+button.ghost{background:transparent;border-color:transparent;color:var(--acc);min-height:auto;padding:8px 10px}
+button.danger{color:var(--bad)}
+button.sm{min-height:36px;padding:6px 12px;font-size:14px}
+button.wide{width:100%}
+button:disabled{opacity:.45}
+input,select{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff;width:100%;min-height:48px;font-size:16px}
+input[type=time]{font-size:22px;text-align:center;font-weight:600;padding:8px}
+label.f{display:block;margin:12px 0 4px;font-size:13px;color:var(--mut)}
+.wrap{max-width:560px;margin:0 auto;padding:8px 12px calc(96px + env(safe-area-inset-bottom))}
+header.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--line)}
+header.top .row{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:8px}
+header.top h1{font-size:18px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:10px 0}
+.mut{color:var(--mut)} .small{font-size:13px} .b{font-weight:600} .right{text-align:right}
+.h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:20px 4px 4px}
+.pill{display:inline-block;font-size:12px;border-radius:999px;padding:3px 9px;background:#eee;color:var(--mut);white-space:nowrap}
+.pill.pending{background:var(--warnbg);color:var(--warn)} .pill.confirmed{background:var(--okbg);color:var(--ok)}
+.row{display:flex;align-items:center;gap:10px} .row .grow{flex:1;min-width:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.line{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.line:first-child{border-top:0}
+.total{font-size:22px;font-weight:700}
+.slot{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;background:#fafaf8}
+.slot .t{font-weight:600}
+.big{font-size:28px;font-weight:700}
+.err{background:var(--badbg);color:var(--bad);border-radius:10px;padding:10px 12px;margin:10px 0}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs .in{max-width:560px;margin:0 auto;display:flex}
+nav.tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:8px 4px 10px;min-height:60px;font-size:12px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav.tabs button .ic{font-size:22px;line-height:1}
+nav.tabs button.on{color:var(--acc);font-weight:600}
+.per{display:flex;align-items:center;gap:6px;margin:8px 0}
+.per .lbl{flex:1;text-align:center;font-weight:600}
+.per button{min-width:48px}
+.seg{display:flex;background:#ebeae5;border-radius:12px;padding:3px;margin:8px 0}
+.seg button{flex:1;border:0;background:transparent;min-height:38px;padding:6px;font-size:14px;border-radius:10px}
+.seg button.on{background:#fff;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{margin:4px 0 8px;font-size:18px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:#222;color:#fff;padding:10px 16px;border-radius:12px;z-index:60;font-size:14px}
+.chk{display:flex;align-items:center;gap:10px;margin:12px 0}
+.chk input{width:24px;height:24px;min-height:auto}
+.login{max-width:380px;margin:12vh auto 0;padding:0 16px}
+.tap{cursor:pointer}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const SUPABASE_URL='https://ksybudrrabwpwvazgdst.supabase.co';
+const SUPABASE_KEY='sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}});
+
+const S={token:null,st:null,tab:null,period:null,shiftsFilter:'pending',cache:{}};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>Math.round(+n||0).toLocaleString('ru-RU')+' ֏';
+const hrs=n=>{n=+n||0;return (Math.round(n*100)/100).toLocaleString('ru-RU')+' ч'};
+const hm=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+const tmin=t=>{if(!t)return null;const[a,b]=t.split(':').map(Number);return a*60+b};
+const MON=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const WD=['вс','пн','вт','ср','чт','пт','сб'];
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const dlabel=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()]+', '+WD[d.getDay()]};
+const addDays=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return iso(d)};
+const ACCESS={worker:'Работник',chef:'Шеф-повар',admin:'Админ'};
+
+function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2200)}
+
+async function rpc(fn,args){
+  const {data,error}=await sb.rpc(fn,args);
+  if(error){
+    if(/AUTH/.test(error.message)){logout(true);throw new Error('Сессия истекла, войдите снова')}
+    throw new Error(error.message);
+  }
+  if(data&&data.ok===false) throw new Error(data.error||'Ошибка');
+  return data;
+}
+
+// ---------- период 1–15 / 16–конец ----------
+function periodOf(s){const d=pd(s);const y=d.getFullYear(),m=d.getMonth();
+  if(d.getDate()<=15) return {from:iso(new Date(y,m,1)),to:iso(new Date(y,m,15))};
+  return {from:iso(new Date(y,m,16)),to:iso(new Date(y,m+1,0))}}
+function shiftPeriod(p,dir){return periodOf(addDays(dir<0?p.from:p.to,dir))}
+function periodLabel(p){const a=pd(p.from),b=pd(p.to);return a.getDate()+'–'+b.getDate()+' '+MON[b.getMonth()]+(b.getFullYear()!==new Date().getFullYear()?' '+b.getFullYear():'')}
+function periodNav(id){return `<div class="per"><button data-per="-1" data-pid="${id}">‹</button><div class="lbl">${periodLabel(S.period)}</div><button data-per="1" data-pid="${id}">›</button></div>`}
+
+// ---------- группировка смен по дням ----------
+function groupDays(list){
+  const m=new Map();
+  for(const s of list){const k=s.user_id+'|'+s.date;
+    if(!m.has(k))m.set(k,{user_id:s.user_id,user_name:s.user_name,date:s.date,slots:{}});
+    m.get(k).slots[s.slot]=s}
+  return [...m.values()].map(d=>{const a=d.slots[1],b=d.slots[2];
+    d.start=(a||b).start_m; d.end=(b||a).end_m;
+    d.hours=(+(a?.hours||0))+(+(b?.hours||0));
+    d.pay=(+(a?.pay||0))+(+(b?.pay||0)); d.taxi=(+(a?.taxi||0))+(+(b?.taxi||0));
+    d.total=d.pay+d.taxi;
+    d.pending=[a,b].some(x=>x&&x.status==='pending');
+    d.ids=[a,b].filter(Boolean).map(x=>x.id);
+    return d});
+}
+function summarize(list){
+  const r={hours:0,pay:0,taxi:0,pendingTotal:0,roles:{}};
+  for(const s of list){r.hours+=+s.hours;r.pay+=+s.pay;r.taxi+=+s.taxi;
+    if(s.status==='pending')r.pendingTotal+=(+s.pay)+(+s.taxi);
+    const k=s.role;r.roles[k]=r.roles[k]||{hours:0,pay:0,shifts:0};r.roles[k].hours+=+s.hours;r.roles[k].pay+=+s.pay;r.roles[k].shifts++}
+  r.total=r.pay+r.taxi;return r;
+}
+
+// ---------- вход ----------
+function renderLogin(err){
+  $('#app').innerHTML=`<div class="login">
+    <h1 style="margin:0 0 4px">Смены и зарплата</h1><div class="mut">Войдите под своим логином</div>
+    ${err?`<div class="err">${esc(err)}</div>`:''}
+    <label class="f">Логин</label><input id="lg" autocomplete="username" autocapitalize="none" autocorrect="off">
+    <label class="f">Пароль</label><input id="pw" type="password" autocomplete="current-password">
+    <button class="pri wide" id="go" style="margin-top:16px">Войти</button></div>`;
+  const go=async()=>{const b=$('#go');b.disabled=true;
+    try{const d=await rpc('pr_login',{p_login:$('#lg').value,p_password:$('#pw').value});
+      S.token=d.token;try{localStorage.setItem('pr_token',d.token)}catch(e){}
+      setState(d);S.tab=null;render()}catch(e){renderLogin(e.message)}};
+  $('#go').onclick=go;$('#pw').onkeydown=e=>{if(e.key==='Enter')go()};
+}
+function logout(silent){if(S.token&&!silent)sb.rpc('pr_logout',{p_token:S.token});S.token=null;S.st=null;try{localStorage.removeItem('pr_token')}catch(e){}renderLogin()}
+function setState(d){S.st={me:d.me,today:d.today,settings:d.settings,roles:d.roles,last_role:d.last_role,users:d.users};if(!S.period)S.period=periodOf(d.today)}
+async function refreshState(){setState(await rpc('pr_state',{p_token:S.token}))}
+
+// ---------- каркас ----------
+function tabsFor(a){
+  if(a==='worker')return[['today','🕘','Сегодня'],['mine','📋','Мои смены']];
+  if(a==='chef')return[['today','🕘','Сегодня'],['shifts','✅','Смены'],['pay','💰','Зарплаты']];
+  return[['shifts','✅','Смены'],['pay','💰','Зарплаты'],['roles','🏷️','Роли'],['people','👥','Люди']];
+}
+function render(){
+  if(!S.st)return renderLogin();
+  const tabs=tabsFor(S.st.me.access);if(!S.tab||!tabs.some(t=>t[0]===S.tab))S.tab=tabs[0][0];
+  const title=tabs.find(t=>t[0]===S.tab)[2];
+  $('#app').innerHTML=`<header class="top"><div class="row"><h1>${title}</h1>
+      <span class="small mut">${esc(S.st.me.name)}</span><button class="ghost" id="menu">⋯</button></div></header>
+    <div class="wrap" id="main"><div class="empty">Загрузка…</div></div>
+    <nav class="tabs"><div class="in">${tabs.map(t=>`<button data-tab="${t[0]}" class="${t[0]===S.tab?'on':''}"><span class="ic">${t[1]}</span>${t[2]}</button>`).join('')}</div></nav>`;
+  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;render()});
+  $('#menu').onclick=openMenu;
+  const fn={today:viewToday,mine:viewMine,shifts:viewShifts,pay:viewPay,roles:viewRoles,people:viewPeople}[S.tab];
+  fn().catch(e=>{$('#main').innerHTML=`<div class="err">${esc(e.message)}</div>`});
+}
+function bindPeriod(){document.querySelectorAll('[data-per]').forEach(b=>b.onclick=()=>{S.period=shiftPeriod(S.period,+b.dataset.per);render()})}
+
+// ---------- форма дня (общая для работника и шефа) ----------
+// ctx: {user_id,user_name,date,day(existing grouped day or null),readonly,lastRole}
+function dayForm(el,ctx,onSaved){
+  const st=S.st, split=tmin(st.settings.split||'17:00'), taxi=+st.settings.taxi||0;
+  const roles=st.roles.filter(r=>r.active);
+  const d=ctx.day;
+  let start=d?hm(d.start):'', end=d?hm(d.end):'';
+  const role={1:d?.slots[1]?.role_id??ctx.lastRole?.['1']??'',2:d?.slots[2]?.role_id??ctx.lastRole?.['2']??ctx.lastRole?.['1']??''};
+  const rateFor=(sl,rid)=>{const ex=d?.slots[sl];if(ex&&ex.role_id==rid)return{t:ex.rate_type,r:+ex.rate};const r=st.roles.find(x=>x.id==rid);return r?{t:r.rate_type,r:+r.rate}:null};
+  const draw=()=>{
+    let s=tmin(start),e=tmin(end),parts=[];
+    if(s!=null&&e!=null){if(e<=s)e+=1440;
+      if(s<split)parts.push({sl:1,a:s,b:Math.min(e,split)});
+      if(e>split)parts.push({sl:2,a:Math.max(s,split),b:e});
+      parts=parts.filter(p=>p.b>p.a)}
+    let tot=0,th=0,ok=parts.length>0;
+    const slotsHtml=parts.map(p=>{const h=(p.b-p.a)/60;th+=h;const rr=role[p.sl]?rateFor(p.sl,role[p.sl]):null;
+      let pay=0;if(rr)pay=rr.t==='hour'?Math.round(h*rr.r):rr.r;else ok=false;tot+=pay;
+      const opts=`<option value="">— выберите роль —</option>`+roles.map(r=>`<option value="${r.id}" ${r.id==role[p.sl]?'selected':''}>${esc(r.name)}</option>`).join('')
+        +(role[p.sl]&&!roles.some(r=>r.id==role[p.sl])&&d?.slots[p.sl]?`<option value="${d.slots[p.sl].role_id}" selected>${esc(d.slots[p.sl].role)}</option>`:'');
+      return `<div class="slot"><div class="row"><div class="grow t">Смена ${p.sl} · ${hm(p.a)}–${hm(p.b)}</div><div class="b">${hrs(h)}</div></div>
+        ${ctx.readonly?`<div class="mut" style="margin-top:4px">${esc(d?.slots[p.sl]?.role||'')}</div>`:`<select data-role="${p.sl}" style="margin-top:8px">${opts}</select>`}
+        <div class="row small mut" style="margin-top:6px"><div class="grow">${rr?(rr.t==='hour'?money(rr.r)+' / час':money(rr.r)+' за смену'):''}</div><div class="b" style="color:var(--ink)">${money(pay)}</div></div></div>`}).join('');
+    const hasTaxi=parts.some(p=>p.sl===2);if(hasTaxi)tot+=taxi;
+    el.innerHTML=`
+      ${ctx.readonly?'':`<div class="two"><div><label class="f">С</label><input type="time" id="fs" value="${start}"></div><div><label class="f">До</label><input type="time" id="fe" value="${end}"></div></div>`}
+      ${ctx.readonly&&d?`<div class="big">${hm(d.start)}–${hm(d.end)}</div>`:''}
+      ${slotsHtml}
+      ${hasTaxi?`<div class="slot"><div class="row"><div class="grow t">🚕 Такси</div><div class="b">+${money(taxi)}</div></div></div>`:''}
+      ${parts.length?`<div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">Итого за день · ${hrs(th)}</div><div class="total">${money(tot)}</div></div></div>`:
+        (ctx.readonly?'':`<div class="mut small" style="margin-top:10px">Укажите время начала и конца. До ${hm(split)} — смена 1, после — смена 2.</div>`)}
+      <div id="ferr"></div>
+      ${ctx.readonly?'':`<button class="pri wide" id="fsave" style="margin-top:14px" ${ok?'':'disabled'}>${d?'Сохранить изменения':'Сохранить'}</button>
+        ${d?`<button class="ghost danger wide" id="fdel" style="margin-top:6px">Удалить день</button>`:''}`}`;
+    if(ctx.readonly)return;
+    $('#fs').onchange=e=>{start=e.target.value;draw()};$('#fe').onchange=e=>{end=e.target.value;draw()};
+    el.querySelectorAll('[data-role]').forEach(x=>x.onchange=()=>{role[x.dataset.role]=x.value;draw()});
+    const save=$('#fsave');if(save)save.onclick=async()=>{save.disabled=true;
+      try{const has=n=>parts.some(p=>p.sl===n);
+        await rpc('pr_save_day',{p_token:S.token,p_user:ctx.user_id,p_date:ctx.date,p_start:start,p_end:end,
+          p_role1:has(1)?+role[1]:null,p_role2:has(2)?+role[2]:null});
+        toast('Сохранено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`;save.disabled=false}};
+    const del=$('#fdel');if(del)del.onclick=async()=>{if(!confirm('Удалить смены за этот день?'))return;
+      try{await rpc('pr_delete_day',{p_token:S.token,p_user:ctx.user_id,p_date:ctx.date});toast('Удалено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+  };
+  draw();
+}
+
+function sheet(html){const bg=document.createElement('div');bg.className='sheet-bg';
+  bg.innerHTML=`<div class="sheet">${html}</div>`;bg.onclick=e=>{if(e.target===bg)bg.remove()};document.body.appendChild(bg);
+  return {el:bg.querySelector('.sheet'),close:()=>bg.remove()}}
+
+// ---------- Сегодня ----------
+async function viewToday(){
+  const st=S.st,today=st.today;
+  const list=await rpc('pr_shifts',{p_token:S.token,p_from:today,p_to:today,p_user:st.me.id});
+  const day=groupDays(list.filter(s=>s.user_id===st.me.id))[0]||null;
+  const locked=st.me.access==='worker'&&day&&!day.pending;
+  $('#main').innerHTML=`<div class="card"><div class="row"><div class="grow"><div class="mut small">Сегодня</div><div class="b" style="font-size:20px">${dlabel(today)}</div></div>
+    ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>
+    <div id="form"></div></div>
+    ${locked?'<div class="mut small" style="padding:0 6px">Смена подтверждена шеф-поваром. Изменить может только он.</div>':''}`;
+  dayForm($('#form'),{user_id:st.me.id,date:today,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
+}
+
+// ---------- Мои смены (работник) ----------
+async function viewMine(){
+  const list=await rpc('pr_shifts',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user:S.st.me.id});
+  const sum=summarize(list),days=groupDays(list);
+  $('#main').innerHTML=periodNav('m')+summaryCard(sum)+
+    `<div class="h2">По дням</div>`+(days.length?days.map(d=>dayCard(d,false)).join(''):'<div class="empty">Смен нет</div>');
+  bindPeriod();
+}
+function summaryCard(sum){
+  return `<div class="card"><div class="mut small">К выплате за период</div><div class="big">${money(sum.total)}</div>
+    <div class="mut small">${hrs(sum.hours)} · оплата ${money(sum.pay)} · такси ${money(sum.taxi)}</div>
+    ${sum.pendingTotal?`<div class="small" style="color:var(--warn);margin-top:4px">Из них ждёт подтверждения: ${money(sum.pendingTotal)}</div>`:''}
+    ${Object.keys(sum.roles).length?`<div style="margin-top:10px">`+Object.entries(sum.roles).map(([k,v])=>
+      `<div class="line"><div>${esc(k)}<div class="mut small">${hrs(v.hours)} · ${v.shifts} смен</div></div><div class="b">${money(v.pay)}</div></div>`).join('')+`</div>`:''}</div>`;
+}
+function dayCard(d,showName,actions){
+  const sl=[1,2].map(n=>d.slots[n]).filter(Boolean);
+  return `<div class="card ${actions?'tap':''}" ${actions?`data-day="${d.user_id}|${d.date}"`:''}>
+    <div class="row"><div class="grow"><div class="b">${showName?esc(d.user_name):dlabel(d.date)}</div>
+      <div class="mut small">${showName?dlabel(d.date)+' · ':''}${hm(d.start)}–${hm(d.end)} · ${hrs(d.hours)}</div></div>
+      <span class="pill ${d.pending?'pending':'confirmed'}">${d.pending?'Ждёт':'✓'}</span></div>
+    ${sl.map(s=>`<div class="line small"><div>Смена ${s.slot} · ${esc(s.role)} <span class="mut">${hrs(s.hours)}</span></div><div>${money(s.pay)}</div></div>`).join('')}
+    ${d.taxi?`<div class="line small"><div>🚕 Такси</div><div>${money(d.taxi)}</div></div>`:''}
+    <div class="line"><div class="b">Итого</div><div class="b">${money(d.total)}</div></div>
+    ${actions&&d.pending?`<button class="okb wide sm" data-confirm="${d.ids.join(',')}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
+}
+
+// ---------- Смены (шеф/админ) ----------
+async function viewShifts(){
+  const p=S.period;
+  const list=await rpc('pr_shifts',{p_token:S.token,p_from:p.from,p_to:p.to,p_user:null});
+  let days=groupDays(list);
+  const pend=days.filter(d=>d.pending);
+  if(S.shiftsFilter==='pending')days=pend;
+  const byDate={};days.forEach(d=>(byDate[d.date]=byDate[d.date]||[]).push(d));
+  const dates=Object.keys(byDate).sort().reverse();
+  $('#main').innerHTML=periodNav('s')+
+    `<div class="seg"><button data-f="pending" class="${S.shiftsFilter==='pending'?'on':''}">Ждут (${pend.length})</button><button data-f="all" class="${S.shiftsFilter==='all'?'on':''}">Все</button></div>
+    <div class="two"><button id="addShift">＋ Внести смену</button><button class="okb" id="confAll" ${pend.length?'':'disabled'}>Подтвердить все</button></div>`+
+    (dates.length?dates.map(dt=>`<div class="h2">${dlabel(dt)}</div>`+byDate[dt].map(d=>dayCard(d,true,true)).join('')).join(''):
+     `<div class="empty">${S.shiftsFilter==='pending'?'Все смены подтверждены 👍':'Смен нет'}</div>`);
+  bindPeriod();
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.shiftsFilter=b.dataset.f;render()});
+  document.querySelectorAll('[data-confirm]').forEach(b=>b.onclick=async e=>{e.stopPropagation();b.disabled=true;
+    try{await rpc('pr_confirm',{p_token:S.token,p_ids:b.dataset.confirm.split(',').map(Number)});toast('Подтверждено');render()}catch(er){toast(er.message);b.disabled=false}});
+  $('#confAll').onclick=async()=>{if(!confirm(`Подтвердить ${pend.length} смен(ы)?`))return;
+    try{await rpc('pr_confirm',{p_token:S.token,p_ids:pend.flatMap(d=>d.ids)});toast('Подтверждено');render()}catch(e){toast(e.message)}};
+  document.querySelectorAll('[data-day]').forEach(c=>c.onclick=()=>{const[u,dt]=c.dataset.day.split('|');
+    const d=groupDays(list).find(x=>x.user_id==u&&x.date===dt);openDayEditor(+u,d.user_name,dt,d)});
+  $('#addShift').onclick=()=>openAddShift();
+}
+function openDayEditor(uid,name,date,day){
+  const sh=sheet(`<div class="row"><h3 class="grow">${esc(name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <div class="mut">${dlabel(date)}</div><div id="sf"></div>`);
+  sh.el.querySelector('#cls').onclick=sh.close;
+  dayForm(sh.el.querySelector('#sf'),{user_id:uid,date,day},()=>{sh.close();render()});
+}
+function openAddShift(){
+  const users=(S.st.users||[]).filter(u=>u.active);
+  const sh=sheet(`<div class="row"><h3 class="grow">Внести смену</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Сотрудник</label><select id="au">${users.map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
+    <label class="f">Дата</label><input type="date" id="ad" value="${S.st.today}" max="${S.st.today}">
+    <button class="pri wide" id="anext" style="margin-top:14px">Далее</button>`);
+  sh.el.querySelector('#cls').onclick=sh.close;
+  sh.el.querySelector('#anext').onclick=async()=>{const uid=+sh.el.querySelector('#au').value,dt=sh.el.querySelector('#ad').value;if(!uid||!dt)return;
+    const list=await rpc('pr_shifts',{p_token:S.token,p_from:dt,p_to:dt,p_user:uid});
+    sh.close();openDayEditor(uid,users.find(u=>u.id===uid).name,dt,groupDays(list)[0]||null)};
+}
+
+// ---------- Зарплаты ----------
+async function viewPay(){
+  const list=await rpc('pr_shifts',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user:null});
+  const by={};list.forEach(s=>(by[s.user_id]=by[s.user_id]||{name:s.user_name,list:[]}).list.push(s));
+  const rows=Object.entries(by).map(([id,v])=>({id,name:v.name,sum:summarize(v.list)})).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  const all=summarize(list);
+  $('#main').innerHTML=periodNav('p')+
+    `<div class="card"><div class="mut small">Всего по всем за период</div><div class="big">${money(all.total)}</div>
+      <div class="mut small">${hrs(all.hours)} · оплата ${money(all.pay)} · такси ${money(all.taxi)}</div>
+      ${all.pendingTotal?`<div class="small" style="color:var(--warn);margin-top:4px">Не подтверждено: ${money(all.pendingTotal)}</div>`:''}</div>`+
+    (rows.length?rows.map(r=>`<div class="card tap" data-u="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
+        <div class="mut small">${hrs(r.sum.hours)}${r.sum.taxi?' · такси '+money(r.sum.taxi):''}</div></div>
+        <div class="right"><div class="b" style="font-size:18px">${money(r.sum.total)}</div>${r.sum.pendingTotal?`<div class="small" style="color:var(--warn)">ждёт ${money(r.sum.pendingTotal)}</div>`:''}</div></div>
+        <div class="det" hidden style="margin-top:8px">${Object.entries(r.sum.roles).map(([k,v])=>`<div class="line small"><div>${esc(k)} <span class="mut">${hrs(v.hours)} · ${v.shifts} смен</span></div><div>${money(v.pay)}</div></div>`).join('')}
+          ${r.sum.taxi?`<div class="line small"><div>🚕 Такси</div><div>${money(r.sum.taxi)}</div></div>`:''}</div></div>`).join('')
+      :'<div class="empty">Смен за период нет</div>');
+  bindPeriod();
+  document.querySelectorAll('[data-u]').forEach(c=>c.onclick=()=>{const d=c.querySelector('.det');d.hidden=!d.hidden});
+}
+
+// ---------- Роли (админ) ----------
+async function viewRoles(){
+  await refreshState();const st=S.st;
+  $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая роль</button>`+
+    (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
+      <div class="mut small">${r.rate_type==='hour'?'Почасовая':'За смену'}${r.active?'':' · отключена'}</div></div>
+      <div class="b">${money(r.rate)}${r.rate_type==='hour'?'<span class="mut small"> /ч</span>':''}</div></div></div>`).join(''):'<div class="empty">Ролей пока нет</div>')+
+    `<div class="h2">Настройки</div><div class="card">
+      <label class="f">Такси за смену 2, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(st.settings.taxi)}">
+      <label class="f">Граница смен (смена 2 начинается с)</label><input id="sSplit" type="time" value="${esc(st.settings.split)}">
+      <label class="f">Новый рабочий день начинается в</label><input id="sDay" type="time" value="${esc(st.settings.day_starts)}">
+      <div class="mut small" style="margin-top:4px">До этого времени ночная смена относится к предыдущему дню.</div>
+      <button class="wide" id="sSave" style="margin-top:12px">Сохранить настройки</button></div>`;
+  $('#addRole').onclick=()=>roleSheet(null);
+  document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
+  $('#sSave').onclick=async()=>{try{
+    for(const[k,v]of[['taxi',$('#sTaxi').value||'0'],['split',$('#sSplit').value],['day_starts',$('#sDay').value]])
+      await rpc('pr_setting_save',{p_token:S.token,p_key:k,p_value:v});
+    toast('Сохранено');render()}catch(e){toast(e.message)}};
+}
+function roleSheet(r){
+  const sh=sheet(`<div class="row"><h3 class="grow">${r?'Роль':'Новая роль'}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Повар">
+    <label class="f">Тип оплаты</label><div class="seg" id="rt"><button data-t="hour">Почасовая</button><button data-t="shift">За смену</button></div>
+    <label class="f" id="rl">Ставка, ֏</label><input id="rr" type="number" inputmode="numeric" value="${r?+r.rate:''}">
+    <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
+    <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
+    <div class="mut small">Новая ставка применяется к новым сменам. Уже внесённые смены сохраняют свою ставку.</div>
+    <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
+  let t=r?.rate_type||'hour';const el=sh.el;
+  const seg=()=>{el.querySelectorAll('#rt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));el.querySelector('#rl').textContent=t==='hour'?'Ставка за час, ֏':'Ставка за смену, ֏'};seg();
+  el.querySelectorAll('#rt button').forEach(b=>b.onclick=()=>{t=b.dataset.t;seg()});
+  el.querySelector('#cls').onclick=sh.close;
+  el.querySelector('#rsv').onclick=async()=>{try{await rpc('pr_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
+      p_rate_type:t,p_rate:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0});
+    sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+}
+
+// ---------- Люди (админ) ----------
+async function viewPeople(){
+  await refreshState();const us=S.st.users||[];
+  $('#main').innerHTML=`<button class="pri wide" id="addU" style="margin-top:8px">＋ Добавить сотрудника</button>`+
+    us.map(u=>`<div class="card tap" data-p="${u.id}"><div class="row"><div class="grow"><div class="b">${esc(u.name)}</div>
+      <div class="mut small">${esc(u.login)} · ${ACCESS[u.access]}${u.active?'':' · отключён'}</div></div><span class="mut">›</span></div></div>`).join('');
+  $('#addU').onclick=()=>userSheet(null);
+  document.querySelectorAll('[data-p]').forEach(c=>c.onclick=()=>userSheet(us.find(u=>u.id==c.dataset.p)));
+}
+function userSheet(u){
+  const sh=sheet(`<div class="row"><h3 class="grow">${u?'Сотрудник':'Новый сотрудник'}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Имя</label><input id="un" value="${esc(u?.name||'')}">
+    <label class="f">Логин</label><input id="ul" autocapitalize="none" autocorrect="off" value="${esc(u?.login||'')}">
+    <label class="f">${u?'Новый пароль (оставьте пустым, чтобы не менять)':'Пароль'}</label><input id="up" type="text" autocomplete="new-password">
+    <label class="f">Доступ</label><select id="ua">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${(u?.access||'worker')===k?'selected':''}>${v}</option>`).join('')}</select>
+    <label class="chk"><input type="checkbox" id="uac" ${!u||u.active?'checked':''}> Активен (может входить)</label>
+    <div id="ue"></div><button class="pri wide" id="usv" style="margin-top:12px">Сохранить</button>`);
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;
+  el.querySelector('#usv').onclick=async()=>{try{await rpc('pr_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,
+      p_name:el.querySelector('#un').value,p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null});
+    sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+}
+
+// ---------- меню ----------
+function openMenu(){
+  const sh=sheet(`<div class="row"><h3 class="grow">${esc(S.st.me.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <div class="mut">${esc(S.st.me.login)} · ${ACCESS[S.st.me.access]}</div>
+    <div class="h2">Сменить пароль</div>
+    <input id="po" type="password" placeholder="Текущий пароль" autocomplete="current-password" style="margin-bottom:8px">
+    <input id="pn" type="password" placeholder="Новый пароль" autocomplete="new-password">
+    <div id="pe"></div><button class="wide" id="psv" style="margin-top:10px">Сменить пароль</button>
+    <button class="wide danger" id="out" style="margin-top:20px">Выйти</button>`);
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;el.querySelector('#out').onclick=()=>{sh.close();logout()};
+  el.querySelector('#psv').onclick=async()=>{try{await rpc('pr_change_pw',{p_token:S.token,p_old:el.querySelector('#po').value,p_new:el.querySelector('#pn').value});sh.close();toast('Пароль изменён')}
+    catch(e){el.querySelector('#pe').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+}
+
+// ---------- старт ----------
+(async()=>{
+  try{S.token=localStorage.getItem('pr_token')}catch(e){}
+  if(!S.token)return renderLogin();
+  try{await refreshState();render()}catch(e){renderLogin()}
+})();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.st){refreshState().then(()=>{if(S.tab==='today')render()}).catch(()=>{})}});
+</script>
+</body>
+</html>
