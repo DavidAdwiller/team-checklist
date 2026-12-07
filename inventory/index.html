@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '13'; // при каждом обновлении менять вместе с version.json
+const APP_V = '14'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -234,17 +234,19 @@ function modelRow(md, c) {
         <button class="sm" data-q="${m.id}" data-d="1" ${dis}>+</button>
         ${md.booked.length && !q ? '<button class="sm" data-qall="' + m.id + '" data-n="' + md.booked.length + '" ' + dis + '>всё на месте</button>' : ''}</div></div></div>`;
   }
-  const scanned = new Set(md.lines.filter(l => l.inv).map(l => l.inv));
+  const scanned = new Set(md.lines.filter(l => l.inv && l.result !== 'missing').map(l => l.inv));
   const nolabel = md.lines.filter(l => l.result === 'nolabel');
   const nl = nolabel.reduce((s, l) => s + l.qty, 0);
-  const found = md.lines.filter(l => l.inv).length + nl;
+  const found = md.lines.filter(l => l.inv && l.result !== 'missing').length + nl;
   const lb = inv => S.cur.labelOf.has(inv) ? ' · 🏷' + esc(S.cur.labelOf.get(inv)) : '';
   // отмеченные номера кликабельны: меню «снять отметку / отвязать наклейку»
   const lineOf = new Map(md.lines.filter(l => l.inv).map(l => [l.inv, l]));
   const tap = l => closed() ? '' : ' data-mark="' + l.id + '" style="cursor:pointer"';
   const edit = closed() ? '' : ' <span style="opacity:.6">✎</span>';
   const chips = md.booked.map(inv => { const l = lineOf.get(inv);
-      return l ? '<span class="chip ok"' + tap(l) + '>✓ ' + esc(inv) + lb(inv) + edit + '</span>' : '<span class="chip">' + esc(inv) + lb(inv) + '</span>'; }).join('')
+      if (l && l.result === 'missing') return '<span class="chip bad"' + tap(l) + ' title="' + esc(l.note || 'отсутствует') + '">✗ ' + esc(inv) + lb(inv) + edit + '</span>';
+      if (l) return '<span class="chip ok"' + tap(l) + '>✓ ' + esc(inv) + lb(inv) + edit + '</span>';
+      return '<span class="chip"' + (closed() ? '' : ' data-absent="' + esc(inv) + '" style="cursor:pointer"') + '>' + esc(inv) + lb(inv) + '</span>'; }).join('')
     + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv"' + tap(l) + ' title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
         + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + edit + '</span>').join('')
     + nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('');
@@ -294,6 +296,7 @@ function bindPoint() {
   const app = $('#app');
   app.querySelectorAll('[data-photo]').forEach(b => b.onclick = () => openPhoto(+b.dataset.photo));
   app.querySelectorAll('[data-mark]').forEach(b => b.onclick = e => { e.stopPropagation(); markMenu(+b.dataset.mark); });
+  app.querySelectorAll('[data-absent]').forEach(b => b.onclick = e => { e.stopPropagation(); absentMenu(b.dataset.absent); });
   app.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => {
     e.stopPropagation(); if (!confirm('Убрать эту отметку?')) return;
     await act(() => rpc('fa_delete_line', Object.assign(cred(), { p_point: S.cur.code, p_line: +b.dataset.del })));
@@ -397,12 +400,36 @@ async function doScan(code) {
   } catch (e) { toast(e.message, 'bad'); }
 }
 
+// неотмеченная вещь точки: отметить «отсутствует» с причиной
+function absentMenu(inv) {
+  const b = S.cur.booked.find(x => x[0] === inv); if (!b) return;
+  const m = S.models[b[1]];
+  const reasons = ['Не нашли', 'В ремонте', 'Сломан', 'Списан', 'Увезли на другую точку'];
+  const sh = modal(`<h3>${esc(inv)}${b[2] ? ' · 🏷' + esc(b[2]) : ''}</h3>
+    <div class="sm" style="margin-bottom:10px">${esc(m ? m.name : '')}</div>
+    <div class="sm mut">Причина (необязательно)</div>
+    <div class="chips" style="margin:6px 0">${reasons.map(r => '<span class="chip" data-r="' + esc(r) + '" style="cursor:pointer;font-size:13px;padding:5px 9px">' + esc(r) + '</span>').join('')}</div>
+    <input id="ab_note" placeholder="или своя причина">
+    <button class="pri" id="ab_ok" style="width:100%;margin-top:12px">✗ Отсутствует</button>
+    <div class="sm mut" style="margin-top:6px">Если вещь потом найдётся — просто отсканируйте её, отметка сменится на «на месте».</div>
+    <div class="center" style="margin-top:8px"><button class="ghost" id="ab_x">Отмена</button></div>`);
+  sh.querySelectorAll('[data-r]').forEach(c => c.onclick = () => { $('#ab_note', sh).value = c.dataset.r;
+    sh.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('bad', x === c)); });
+  $('#ab_x', sh).onclick = closeModal;
+  $('#ab_ok', sh).onclick = async () => {
+    try { await rpc('fa_set_missing', Object.assign(cred(), { p_point: S.cur.code, p_inv: inv, p_note: $('#ab_note', sh).value }));
+      closeModal(); toast('✗ ' + inv + ' — отсутствует', 'bad'); await reload(); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
+}
+
 // меню отметки: снять отметку или отвязать наклейку (МОЛ своей точки и админ)
 function markMenu(lineId) {
   const l = S.cur.lines.find(x => x.id === lineId); if (!l) return;
   const m = l.model ? S.models[l.model] : null;
   const label = S.cur.labelOf.get(l.inv) || l.label || null;
-  const what = { here: 'на месте', moved: 'перемещение — числится: ' + esc(l.from_name || l.from || ''), unknown: 'нет в реестре (излишек)' }[l.result] || '';
+  const what = { here: 'на месте', moved: 'перемещение — числится: ' + esc(l.from_name || l.from || ''), unknown: 'нет в реестре (излишек)',
+    missing: 'отсутствует' + (l.note ? ': ' + esc(l.note) : '') }[l.result] || '';
   const sh = modal(`<h3>${esc(l.inv)}${label ? ' · 🏷' + esc(label) : ''}</h3>
     <div class="sm">${esc(m ? m.name : (l.custom || ''))}</div><div class="sm mut" style="margin-bottom:12px">${what}${l.by ? ' · отметил: ' + esc(l.by) : ''}</div>
     <button id="mm_del" style="width:100%;margin-bottom:8px">Снять отметку</button>
@@ -682,7 +709,7 @@ function resHtml(r) {
   const sec = (t, arr, f) => '<h4>' + t + ' <span class="pill">' + arr.length + '</span></h4>' + (arr.length ? arr.map(f).join('') : '<div class="mut sm">Нет</div>');
   return '<div class="res"><div class="sm mut">По учёту ' + r.booked + ' · подтверждено на месте ' + r.here + '</div>'
     + sec('Перемещения (числятся в другом месте)', r.moved, x => '<div class="r"><b>' + esc(x.inv) + '</b> ' + esc(x.model) + '<div class="sm mut">из: ' + esc(x.from_name || x.from) + '</div></div>')
-    + sec('Недостачи', r.shortage, x => '<div class="r">' + esc(x.model) + ' — <b>' + x.qty + ' шт.</b>' + (x.invs.length ? '<div class="sm mut">не отсканированы: ' + x.invs.map(esc).join(', ') + (x.nolabel ? ' (без наклейки найдено ' + x.nolabel + ')' : '') + '</div>' : '') + '</div>')
+    + sec('Недостачи', r.shortage, x => '<div class="r">' + esc(x.model) + ' — <b>' + x.qty + ' шт.</b>' + (x.invs.length ? '<div class="sm mut">не отсканированы: ' + x.invs.map(esc).join(', ') + (x.nolabel ? ' (без наклейки найдено ' + x.nolabel + ')' : '') + '</div>' : '') + (x.confirmed ? '<div class="sm" style="color:var(--bad)">подтверждено «отсутствует»: ' + x.confirmed + (x.notes ? ' — ' + esc(x.notes) : '') + '</div>' : '') + '</div>')
     + sec('Излишки', r.surplus, x => '<div class="r">' + esc(x.model) + ' — <b>' + x.qty + ' шт.</b><div class="sm mut">' + ({ unknown: 'номер ' + esc(x.inv) + ' нет в реестре', custom: 'нет в справочнике', nolabel: 'без наклейки, сверх учёта', qty: 'больше, чем по учёту' }[x.kind] || '') + (x.note ? ' · ' + esc(x.note) : '') + '</div>' + (x.photo ? '<img src="' + esc(photoUrl(x.photo)) + '" style="max-width:120px;border-radius:8px;margin-top:4px">' : '') + '</div>')
     + '</div>';
 }
@@ -788,7 +815,7 @@ function admExport(box) {
       d.points.forEach(p => {
         const st = p.status === 'closed' ? 'закрыта' : 'идёт';
         p.moved.forEach(x => rows.push(['Перемещение', p.code, p.name, st, x.inv, L[x.inv] || '', x.model, 1, (x.from || '') + ' ' + (x.from_name || ''), '']));
-        p.shortage.forEach(x => rows.push(['Недостача', p.code, p.name, st, x.invs.join(', '), x.invs.map(i => L[i]).filter(Boolean).join(', '), x.model, x.qty, '', x.nolabel ? 'без наклейки найдено ' + x.nolabel : '']));
+        p.shortage.forEach(x => rows.push(['Недостача', p.code, p.name, st, x.invs.join(', '), x.invs.map(i => L[i]).filter(Boolean).join(', '), x.model, x.qty, '', [x.nolabel ? 'без наклейки найдено ' + x.nolabel : '', x.confirmed ? 'подтверждено отсутствие: ' + x.confirmed + (x.notes ? ' (' + x.notes + ')' : '') : ''].filter(Boolean).join('; ')]));
         p.surplus.forEach(x => rows.push(['Излишек', p.code, p.name, st, x.inv && !/^0312\d{5}$/.test(x.inv) ? x.inv : '', x.inv && /^0312\d{5}$/.test(x.inv) ? x.inv : '', x.model, x.qty, '', ({ unknown: 'номера нет в реестре', custom: 'нет в справочнике', nolabel: 'без наклейки сверх учёта', qty: 'больше, чем по учёту' }[x.kind] || '') + (x.note ? '; ' + x.note : '') + (x.photo ? '; фото: ' + photoUrl(x.photo) : '')]));
       });
       const csv = '﻿' + rows.map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';')).join('\r\n');
