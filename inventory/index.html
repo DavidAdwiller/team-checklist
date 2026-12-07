@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '15'; // при каждом обновлении менять вместе с version.json
+const APP_V = '16'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -269,7 +269,10 @@ function catCard(catId) {
 }
 
 function renderPoint() {
-  const P = S.cur, kit = S.cats.filter(c => c.in_kit);
+  const P = S.cur, hasAny = id => { const d = catData(id); return d.models.length || d.custom.length; };
+  // пустые категории типового набора сворачиваем в строку, раскрываются по нажатию
+  const kitAll = S.cats.filter(c => c.in_kit), kit = kitAll.filter(c => hasAny(c.id) || S.extraCats.includes(c.id)),
+    kitEmpty = kitAll.filter(c => !kit.includes(c));
   const other = S.cats.filter(c => !c.in_kit && (S.cur.booked.some(([, mid]) => S.models[mid] && S.models[mid].cat === c.id)
       || S.cur.lines.some(l => l.cat === c.id) || S.extraCats.includes(c.id)));
   const rest = S.cats.filter(c => !c.in_kit && !other.includes(c));
@@ -280,7 +283,9 @@ function renderPoint() {
     <div class="sm mut" style="margin:4px">по учёту ${P.booked.length} позиций</div>
     <div class="h2">Типовой набор</div>
     ${kit.map(c => catCard(c.id)).join('')}
-    <div class="h2">Другое на точке</div>
+    ${kitEmpty.length ? `<div class="card"><div class="sm mut">Не числятся на точке${closed() ? '' : ' — нажмите, если нашли'}:</div>
+      <div class="chips" style="margin-top:6px">${kitEmpty.map(c => '<span class="chip"' + (closed() ? '' : ' data-openc="' + c.id + '" style="cursor:pointer"') + '>' + esc(c.name) + '</span>').join('')}</div></div>` : ''}
+    ${other.length ? '<div class="h2">Другое на точке</div>' : ''}
     ${other.map(c => catCard(c.id)).join('')}
     ${closed() ? '' : `<div class="card"><label class="sm mut">Добавить категорию</label>
       <select id="addcat" style="margin-top:4px"><option value="">Выберите категорию…</option>${rest.map(c => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('')}</select></div>`}
@@ -310,6 +315,7 @@ function bindPoint() {
   app.querySelectorAll('[data-qall]').forEach(b => b.onclick = () => setQty(+b.dataset.qall, +b.dataset.n));
   app.querySelectorAll('[data-qi]').forEach(inp => inp.onchange = () => setQty(+inp.dataset.qi, inp.value === '' ? null : Math.max(0, parseInt(inp.value, 10) || 0)));
   app.querySelectorAll('[data-addm]').forEach(b => b.onclick = () => pickModel(+b.dataset.addm, onPicked));
+  app.querySelectorAll('[data-openc]').forEach(b => b.onclick = () => { const id = +b.dataset.openc; S.extraCats.push(id); renderPoint(); const el = $('#cat-' + id); if (el) el.scrollIntoView({ behavior: 'smooth' }); });
   const ac = $('#addcat'); if (ac) ac.onchange = () => { if (ac.value) { S.extraCats.push(+ac.value); const id = +ac.value; renderPoint(); const el = $('#cat-' + id); if (el) el.scrollIntoView({ behavior: 'smooth' }); } };
   const cam = $('#cam'); if (cam) cam.onclick = openScanner;
   const inv = $('#inv'); if (inv) {
