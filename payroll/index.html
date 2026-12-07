@@ -167,6 +167,12 @@ function render(){
 }
 function bindPeriod(){document.querySelectorAll('[data-per]').forEach(b=>b.onclick=()=>{S.period=shiftPeriod(S.period,+b.dataset.per);render()})}
 
+// ---------- оплата ----------
+// почасовая: часы × ставка; за смену: ставка × min(часы / норма, 1)
+function calcPay(rr,h){if(rr.t==='hour')return Math.round(h*rr.r);if(!(rr.n>0))return rr.r;return Math.round(rr.r*Math.min(h/rr.n,1))}
+function rateText(rr,h){if(rr.t==='hour')return money(rr.r)+' / час';
+  const t=money(rr.r)+' за смену ('+hrs(rr.n)+')';return rr.n>0&&h<rr.n?t+' · пропорционально':t}
+
 // ---------- выбор времени 24ч ----------
 function timePick(id,val){
   const [h,m]=(val||'').slice(0,5).split(':');
@@ -187,7 +193,7 @@ function dayForm(el,ctx,onSaved){
   const d=ctx.day;
   let start=d?hm(d.start):'', end=d?hm(d.end):'';
   const role={1:d?.slots[1]?.role_id??ctx.lastRole?.['1']??'',2:d?.slots[2]?.role_id??ctx.lastRole?.['2']??ctx.lastRole?.['1']??''};
-  const rateFor=(sl,rid)=>{const ex=d?.slots[sl];if(ex&&ex.role_id==rid)return{t:ex.rate_type,r:+ex.rate};const r=st.roles.find(x=>x.id==rid);return r?{t:r.rate_type,r:+r.rate}:null};
+  const rateFor=(sl,rid)=>{const ex=d?.slots[sl];const r=st.roles.find(x=>x.id==rid);if(ex&&ex.role_id==rid)return{t:ex.rate_type,r:+ex.rate,n:+(ex.norm_hours??r?.norm_hours??0)};return r?{t:r.rate_type,r:+r.rate,n:+r.norm_hours}:null};
   const draw=()=>{
     let s=tmin(start),e=tmin(end),parts=[];
     if(s!=null&&e!=null){if(e<=s)e+=1440;
@@ -196,12 +202,12 @@ function dayForm(el,ctx,onSaved){
       parts=parts.filter(p=>p.b>p.a)}
     let tot=0,th=0,ok=parts.length>0;
     const slotsHtml=parts.map(p=>{const h=(p.b-p.a)/60;th+=h;const rr=role[p.sl]?rateFor(p.sl,role[p.sl]):null;
-      let pay=0;if(rr)pay=rr.t==='hour'?Math.round(h*rr.r):rr.r;else ok=false;tot+=pay;
+      let pay=0;if(rr)pay=calcPay(rr,h);else ok=false;tot+=pay;
       const opts=`<option value="">— выберите роль —</option>`+roles.map(r=>`<option value="${r.id}" ${r.id==role[p.sl]?'selected':''}>${esc(r.name)}</option>`).join('')
         +(role[p.sl]&&!roles.some(r=>r.id==role[p.sl])&&d?.slots[p.sl]?`<option value="${d.slots[p.sl].role_id}" selected>${esc(d.slots[p.sl].role)}</option>`:'');
       return `<div class="slot"><div class="row"><div class="grow t">Смена ${p.sl} · ${hm(p.a)}–${hm(p.b)}</div><div class="b">${hrs(h)}</div></div>
         ${ctx.readonly?`<div class="mut" style="margin-top:4px">${esc(d?.slots[p.sl]?.role||'')}</div>`:`<select data-role="${p.sl}" style="margin-top:8px">${opts}</select>`}
-        <div class="row small mut" style="margin-top:6px"><div class="grow">${rr?(rr.t==='hour'?money(rr.r)+' / час':money(rr.r)+' за смену'):''}</div><div class="b" style="color:var(--ink)">${money(pay)}</div></div></div>`}).join('');
+        <div class="row small mut" style="margin-top:6px"><div class="grow">${rr?rateText(rr,h):''}</div><div class="b" style="color:var(--ink)">${money(pay)}</div></div></div>`}).join('');
     const hasTaxi=parts.some(p=>p.sl===2);if(hasTaxi)tot+=taxi;
     el.innerHTML=`
       ${ctx.readonly?'':`<div class="two"><div><label class="f">С</label>${timePick('fs',start)}</div><div><label class="f">До</label>${timePick('fe',end)}</div></div>`}
@@ -338,7 +344,7 @@ async function viewRoles(){
   await refreshState();const st=S.st;
   $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая роль</button>`+
     (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
-      <div class="mut small">${r.rate_type==='hour'?'Почасовая':'За смену'}${r.active?'':' · отключена'}</div></div>
+      <div class="mut small">${r.rate_type==='hour'?'Почасовая':'За смену · норма '+hrs(r.norm_hours)}${r.active?'':' · отключена'}</div></div>
       <div class="b">${money(r.rate)}${r.rate_type==='hour'?'<span class="mut small"> /ч</span>':''}</div></div></div>`).join(''):'<div class="empty">Ролей пока нет</div>')+
     `<div class="h2">Настройки</div><div class="card">
       <label class="f">Такси за смену 2, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(st.settings.taxi)}">
@@ -358,16 +364,18 @@ function roleSheet(r){
     <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Повар">
     <label class="f">Тип оплаты</label><div class="seg" id="rt"><button data-t="hour">Почасовая</button><button data-t="shift">За смену</button></div>
     <label class="f" id="rl">Ставка, ֏</label><input id="rr" type="number" inputmode="numeric" value="${r?+r.rate:''}">
+    <div id="rnw"><label class="f">Норма смены, часов</label><input id="rnh" type="number" inputmode="decimal" step="0.5" value="${r?+r.norm_hours:8}">
+    <div class="mut small" style="margin-top:4px">Если отработано меньше нормы — оплата пропорционально часам. Больше нормы — полная ставка.</div></div>
     <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
     <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
     <div class="mut small">Новая ставка применяется к новым сменам. Уже внесённые смены сохраняют свою ставку.</div>
     <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
   let t=r?.rate_type||'hour';const el=sh.el;
-  const seg=()=>{el.querySelectorAll('#rt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));el.querySelector('#rl').textContent=t==='hour'?'Ставка за час, ֏':'Ставка за смену, ֏'};seg();
+  const seg=()=>{el.querySelectorAll('#rt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));el.querySelector('#rl').textContent=t==='hour'?'Ставка за час, ֏':'Ставка за смену, ֏';el.querySelector('#rnw').hidden=t!=='shift'};seg();
   el.querySelectorAll('#rt button').forEach(b=>b.onclick=()=>{t=b.dataset.t;seg()});
   el.querySelector('#cls').onclick=sh.close;
   el.querySelector('#rsv').onclick=async()=>{try{await rpc('pr_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
-      p_rate_type:t,p_rate:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0});
+      p_rate_type:t,p_rate:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_norm:+el.querySelector('#rnh').value||8});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
