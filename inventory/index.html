@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '14'; // при каждом обновлении менять вместе с version.json
+const APP_V = '15'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -406,16 +406,18 @@ function absentMenu(inv) {
   const m = S.models[b[1]];
   const reasons = ['Не нашли', 'В ремонте', 'Сломан', 'Списан', 'Увезли на другую точку'];
   const sh = modal(`<h3>${esc(inv)}${b[2] ? ' · 🏷' + esc(b[2]) : ''}</h3>
-    <div class="sm" style="margin-bottom:10px">${esc(m ? m.name : '')}</div>
-    <div class="sm mut">Причина (необязательно)</div>
+    <div class="sm" style="margin-bottom:12px">${esc(m ? m.name : '')}</div>
+    ${b[2] ? '' : '<button class="pri" id="ab_bind" style="width:100%">📷 Сканировать наклейку</button><div class="sm mut" style="margin:4px 0 16px">Наклейка сразу привяжется к этой вещи, вещь отметится «на месте».</div>'}
+    <div class="sm mut">Нет на месте? Причина (необязательно)</div>
     <div class="chips" style="margin:6px 0">${reasons.map(r => '<span class="chip" data-r="' + esc(r) + '" style="cursor:pointer;font-size:13px;padding:5px 9px">' + esc(r) + '</span>').join('')}</div>
     <input id="ab_note" placeholder="или своя причина">
-    <button class="pri" id="ab_ok" style="width:100%;margin-top:12px">✗ Отсутствует</button>
+    <button id="ab_ok" style="width:100%;margin-top:12px;color:var(--bad);border-color:var(--bad)">✗ Отсутствует</button>
     <div class="sm mut" style="margin-top:6px">Если вещь потом найдётся — просто отсканируйте её, отметка сменится на «на месте».</div>
     <div class="center" style="margin-top:8px"><button class="ghost" id="ab_x">Отмена</button></div>`);
   sh.querySelectorAll('[data-r]').forEach(c => c.onclick = () => { $('#ab_note', sh).value = c.dataset.r;
     sh.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('bad', x === c)); });
   $('#ab_x', sh).onclick = closeModal;
+  const abb = $('#ab_bind', sh); if (abb) abb.onclick = () => bindScan(inv);
   $('#ab_ok', sh).onclick = async () => {
     try { await rpc('fa_set_missing', Object.assign(cred(), { p_point: S.cur.code, p_inv: inv, p_note: $('#ab_note', sh).value }));
       closeModal(); toast('✗ ' + inv + ' — отсутствует', 'bad'); await reload(); }
@@ -432,12 +434,14 @@ function markMenu(lineId) {
     missing: 'отсутствует' + (l.note ? ': ' + esc(l.note) : '') }[l.result] || '';
   const sh = modal(`<h3>${esc(l.inv)}${label ? ' · 🏷' + esc(label) : ''}</h3>
     <div class="sm">${esc(m ? m.name : (l.custom || ''))}</div><div class="sm mut" style="margin-bottom:12px">${what}${l.by ? ' · отметил: ' + esc(l.by) : ''}</div>
+    ${!label && l.inv && l.model && ['here', 'moved'].includes(l.result) ? '<button class="pri" id="mm_bind" style="width:100%;margin-bottom:12px">📷 Сканировать наклейку</button>' : ''}
     <button id="mm_del" style="width:100%;margin-bottom:8px">Снять отметку</button>
     <div class="sm mut" style="margin:-2px 0 12px">Вещь снова станет «не найдена». Наклейка${label ? ' останется привязанной' : ''}.</div>
     ${label ? `<button id="mm_unb" style="width:100%;margin-bottom:8px">Отвязать наклейку 🏷${esc(label)}</button>
     <div class="sm mut" style="margin:-2px 0 12px">Наклейка освободится, отметка снимется. Потом отсканируйте наклейку и выберите правильную вещь.</div>` : ''}
     <div class="center"><button class="ghost" id="mm_x">Отмена</button></div>`);
   $('#mm_x', sh).onclick = closeModal;
+  const mb = $('#mm_bind', sh); if (mb) mb.onclick = () => bindScan(l.inv);
   $('#mm_del', sh).onclick = async () => {
     try { await rpc('fa_delete_line', Object.assign(cred(), { p_point: S.cur.code, p_line: l.id })); closeModal(); toast('Отметка снята', 'ok'); await reload(); }
     catch (e) { toast(e.message, 'bad'); }
@@ -563,8 +567,10 @@ function loadOcr() {
   return ocrLoading;
 }
 
-async function openScanner() {
-  modal(`<h3>Сканирование номера</h3>
+let scanHandler = null, scanTitle = '';
+async function openScanner(handler, title) {
+  scanHandler = handler || null; scanTitle = title || '';
+  modal(`<h3>${esc(scanTitle || 'Сканирование номера')}</h3>
     <div id="reader" style="position:relative"><video id="svid" playsinline muted autoplay style="width:100%;display:block"></video>
       <div style="position:absolute;left:15%;right:15%;top:20%;bottom:20%;border:3px solid rgba(255,255,255,.9);border-radius:10px;box-shadow:0 0 0 2000px rgba(0,0,0,.25)"></div></div>
     <div id="sst" class="sm mut" style="margin-top:8px">Запускаю камеру…</div>
@@ -573,7 +579,7 @@ async function openScanner() {
     <div style="display:flex;gap:8px;margin-top:10px"><input id="sman" placeholder="Не читается? Введите номер"><button id="smb">OK</button></div>
     <div class="center" style="margin-top:10px"><button id="sx">Готово</button></div>`);
   $('#sx').onclick = closeModal;
-  const man = () => { const v = $('#sman').value.trim(); if (v) { $('#sman').value = ''; doScan(v); } };
+  const man = () => { const v = $('#sman').value.trim(); if (v) { $('#sman').value = ''; (scanHandler || doScan)(v); } };
   $('#smb').onclick = man; $('#sman').onkeydown = e => { if (e.key === 'Enter') man(); };
   const st = (t, bad) => { const s = $('#sst'); if (s) { s.textContent = t; s.style.color = bad ? 'var(--bad)' : ''; } };
   const seen = h => { const s = $('#sseen'); if (s) s.innerHTML = h; };
@@ -620,7 +626,7 @@ async function openScanner() {
     if (inv === lastCode && now - lastAt < 4000) { lastAt = now; return; } // тот же номер ещё в кадре
     lastCode = inv; lastAt = now; scanBusy = true;
     const el = $('#slast'); if (el) el.textContent = 'Принято: ' + inv + ' (' + how + ')';
-    await doScan(inv); scanBusy = false;
+    await (scanHandler || doScan)(inv); scanBusy = false;
   };
 
   const loop = async () => {
@@ -661,7 +667,25 @@ async function openScanner() {
 }
 function stopScanner() {
   if (scanner) { const s = scanner; scanner = null; s.stop = true; try { s.stream.getTracks().forEach(t => t.stop()); } catch (e) {} }
-  scanBusy = false;
+  scanBusy = false; scanHandler = null;
+}
+
+// сканировать новую наклейку и сразу привязать её к выбранной вещи
+function bindScan(inv) {
+  const b = S.cur.booked.find(x => x[0] === inv), mid = b ? b[1] : (S.cur.lines.find(l => l.inv === inv) || {}).model;
+  const m = mid ? S.models[mid] : null;
+  let done = false;
+  openScanner(async code => {
+    if (done) return;
+    if (!isLabel(code)) { toast('Это не наша наклейка (нужен номер 0312…): ' + code, 'bad'); return; }
+    try {
+      const r = await rpc('fa_bind', Object.assign(cred(), { p_point: S.cur.code, p_label: code, p_inv: inv }));
+      done = true; if (LABEL_SET) LABEL_SET.add(code);
+      closeModal();
+      toast('🏷 ' + code + ' → ' + inv + (r.status === 'moved' ? ', числится: ' + (r.from || '') + '. Перемещение' : ' ✓'), r.status === 'moved' ? 'mv' : 'ok');
+      await reload();
+    } catch (e) { toast(e.message, 'bad'); }
+  }, 'Наклейка для ' + inv + (m ? ' · ' + m.name : ''));
 }
 
 // ---------- фото ----------
