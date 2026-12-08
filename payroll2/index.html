@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Зарплаты</title>
+<style>
+:root{--bg:#f5f5f2;--card:#fff;--ink:#1d1d1b;--mut:#6b6b66;--line:#e4e3de;--acc:#1f5fbf;--accbg:#e8effa;--ok:#1d7a46;--okbg:#e5f4ea;--warn:#a35a00;--warnbg:#fdf0dc;--bad:#b3261e;--badbg:#fbe7e5;--r:14px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 16px;min-height:46px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.okb{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:600}
+button.ghost{background:transparent;border-color:transparent;color:var(--acc);min-height:auto;padding:8px 10px}
+button.danger{color:var(--bad)}
+button.sm{min-height:36px;padding:6px 12px;font-size:14px}
+button.wide{width:100%}
+button:disabled{opacity:.45}
+input,select{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff;width:100%;min-height:48px;font-size:16px}
+.tp{display:flex;align-items:center;gap:4px}.tp select{font-size:22px;font-weight:600;text-align:center;text-align-last:center;padding:8px 4px;-webkit-appearance:none;appearance:none}.tp span{font-size:22px;font-weight:700}
+label.f{display:block;margin:12px 0 4px;font-size:13px;color:var(--mut)}
+.wrap{max-width:560px;margin:0 auto;padding:8px 12px calc(96px + env(safe-area-inset-bottom))}
+header.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--line)}
+header.top .row{max-width:560px;margin:0 auto;display:flex;align-items:center;gap:8px}
+header.top h1{font-size:18px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:10px 0}
+.mut{color:var(--mut)} .small{font-size:13px} .b{font-weight:600} .right{text-align:right}
+.h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:20px 4px 4px}
+.pill{display:inline-block;font-size:12px;border-radius:999px;padding:3px 9px;background:#eee;color:var(--mut);white-space:nowrap}
+.pill.pending{background:var(--warnbg);color:var(--warn)} .pill.confirmed{background:var(--okbg);color:var(--ok)}
+.row{display:flex;align-items:center;gap:10px} .row .grow{flex:1;min-width:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.line{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.line:first-child{border-top:0}
+.total{font-size:22px;font-weight:700}
+.slot{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;background:#fafaf8}
+.slot .t{font-weight:600}
+.big{font-size:28px;font-weight:700}
+.err{background:var(--badbg);color:var(--bad);border-radius:10px;padding:10px 12px;margin:10px 0}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs .in{max-width:560px;margin:0 auto;display:flex}
+nav.tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:8px 4px 10px;min-height:60px;font-size:12px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav.tabs button .ic{font-size:22px;line-height:1}
+nav.tabs button.on{color:var(--acc);font-weight:600}
+.per{display:flex;align-items:center;gap:6px;margin:8px 0}
+.per .lbl{flex:1;text-align:center;font-weight:600}
+.per button{min-width:48px}
+.seg{display:flex;background:#ebeae5;border-radius:12px;padding:3px;margin:8px 0}
+.seg button{flex:1;border:0;background:transparent;min-height:38px;padding:6px;font-size:14px;border-radius:10px}
+.seg button.on{background:#fff;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{margin:4px 0 8px;font-size:18px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:#222;color:#fff;padding:10px 16px;border-radius:12px;z-index:60;font-size:14px}
+.chk{display:flex;align-items:center;gap:10px;margin:12px 0}
+.chk input{width:24px;height:24px;min-height:auto}
+.login{max-width:380px;margin:12vh auto 0;padding:0 16px}
+.tap{cursor:pointer}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const SUPABASE_URL='https://ksybudrrabwpwvazgdst.supabase.co';
+const SUPABASE_KEY='sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}});
+const TK='pw_token';
+
+const S={token:null,st:null,tab:null,period:null,filter:'pending'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>Math.round(+n||0).toLocaleString('ru-RU')+' ֏';
+const hrs=n=>{n=+n||0;return (Math.round(n*100)/100).toLocaleString('ru-RU')+' ч'};
+const hm=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+const tmin=t=>{if(!t)return null;const[a,b]=t.split(':').map(Number);return a*60+b};
+const MON=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const WD=['вс','пн','вт','ср','чт','пт','сб'];
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const dlabel=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()]+', '+WD[d.getDay()]};
+const addDays=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return iso(d)};
+const ACCESS={worker:'Сотрудник',admin:'Админ'};
+const PAYTYPE={salary:'Оклад за день',waiter:'Официант (ставка − чаевые)'};
+
+function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2200)}
+function lsGet(){try{return localStorage.getItem(TK)}catch(e){return null}}
+function lsSet(v){try{v?localStorage.setItem(TK,v):localStorage.removeItem(TK)}catch(e){}}
+
+async function rpc(fn,args){
+  const {data,error}=await sb.rpc(fn,args);
+  if(error){
+    if(/войти заново/.test(error.message)){logout(true);throw new Error('Сессия истекла, войдите снова')}
+    throw new Error(error.message);
+  }
+  if(data&&data.error) throw new Error(data.error);
+  return data;
+}
+
+// ---------- период 1–15 / 16–конец ----------
+function periodOf(s){const d=pd(s);const y=d.getFullYear(),m=d.getMonth();
+  if(d.getDate()<=15) return {from:iso(new Date(y,m,1)),to:iso(new Date(y,m,15))};
+  return {from:iso(new Date(y,m,16)),to:iso(new Date(y,m+1,0))}}
+function shiftPeriod(p,dir){return periodOf(addDays(dir<0?p.from:p.to,dir))}
+function periodLabel(p){const a=pd(p.from),b=pd(p.to);return a.getDate()+'–'+b.getDate()+' '+MON[b.getMonth()]+(b.getFullYear()!==new Date().getFullYear()?' '+b.getFullYear():'')}
+function periodNav(){return `<div class="per"><button data-per="-1">‹</button><div class="lbl">${periodLabel(S.period)}</div><button data-per="1">›</button></div>`}
+function bindPeriod(){document.querySelectorAll('[data-per]').forEach(b=>b.onclick=()=>{S.period=shiftPeriod(S.period,+b.dataset.per);render()})}
+
+// ---------- расчёт (повторяет формулы базы) ----------
+function daysInMonth(ds){const d=pd(ds);return new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
+function basePay(type,amount,norm,h,ds){
+  const share=Math.min(h/norm,1);
+  if(type==='waiter')return Math.round(amount*share);
+  const w=+(S.st.settings.week_days||6)||6;
+  return Math.round(amount*7/(w*daysInMonth(ds))*share);
+}
+function summarize(list){
+  const r={hours:0,pay:0,tips:0,pending:0,roles:{}};
+  for(const d of list){r.hours+=+d.hours;r.pay+=+d.pay;r.tips+=+d.tips;if(d.status==='pending')r.pending+=+d.pay;
+    const k=d.role_name;r.roles[k]=r.roles[k]||{hours:0,pay:0,tips:0,days:0,waiter:d.pay_type==='waiter'};
+    r.roles[k].hours+=+d.hours;r.roles[k].pay+=+d.pay;r.roles[k].tips+=+d.tips;r.roles[k].days++}
+  return r;
+}
+
+// ---------- вход / первый запуск ----------
+function renderLogin(err){
+  $('#app').innerHTML=`<div class="login">
+    <h1 style="margin:0 0 4px">Зарплаты</h1><div class="mut">Войдите под своим логином</div>
+    ${err?`<div class="err">${esc(err)}</div>`:''}
+    <label class="f">Логин</label><input id="lg" autocomplete="username" autocapitalize="none" autocorrect="off">
+    <label class="f">Пароль</label><input id="pw" type="password" autocomplete="current-password">
+    <button class="pri wide" id="go" style="margin-top:16px">Войти</button></div>`;
+  const go=async()=>{const b=$('#go');b.disabled=true;
+    try{const d=await rpc('pw_login',{p_login:$('#lg').value,p_password:$('#pw').value});enter(d)}catch(e){renderLogin(e.message)}};
+  $('#go').onclick=go;$('#pw').onkeydown=e=>{if(e.key==='Enter')go()};
+}
+function renderSetup(err){
+  $('#app').innerHTML=`<div class="login">
+    <h1 style="margin:0 0 4px">Первый запуск</h1><div class="mut">Создайте учётную запись админа. Это можно сделать один раз.</div>
+    ${err?`<div class="err">${esc(err)}</div>`:''}
+    <label class="f">Ваше имя</label><input id="sn">
+    <label class="f">Логин</label><input id="sl" autocapitalize="none" autocorrect="off" autocomplete="username">
+    <label class="f">Пароль (не короче 6 символов)</label><input id="sp" type="password" autocomplete="new-password">
+    <button class="pri wide" id="go" style="margin-top:16px">Создать админа</button></div>`;
+  $('#go').onclick=async()=>{$('#go').disabled=true;
+    try{enter(await rpc('pw_setup',{p_login:$('#sl').value,p_name:$('#sn').value,p_password:$('#sp').value}))}catch(e){renderSetup(e.message)}};
+}
+function enter(d){S.token=d.token;lsSet(d.token);setState(d.state);S.tab=null;render()}
+function logout(silent){if(S.token&&!silent)sb.rpc('pw_logout',{p_token:S.token});S.token=null;S.st=null;lsSet(null);renderLogin()}
+function setState(d){S.st=d;if(!S.period)S.period=periodOf(d.today)}
+async function refreshState(){setState(await rpc('pw_state',{p_token:S.token}))}
+
+// ---------- каркас ----------
+function tabsFor(a){
+  if(a==='worker')return[['today','🕘','Сегодня'],['mine','📋','Мои дни']];
+  return[['days','✅','Дни'],['pay','💰','Зарплаты'],['roles','🏷️','Должности'],['people','👥','Люди']];
+}
+function render(){
+  if(!S.st)return renderLogin();
+  const tabs=tabsFor(S.st.me.access);if(!S.tab||!tabs.some(t=>t[0]===S.tab))S.tab=tabs[0][0];
+  const title=tabs.find(t=>t[0]===S.tab)[2];
+  $('#app').innerHTML=`<header class="top"><div class="row"><h1>${title}</h1>
+      <span class="small mut">${esc(S.st.me.name)}</span><button class="ghost" id="menu">⋯</button></div></header>
+    <div class="wrap" id="main"><div class="empty">Загрузка…</div></div>
+    <nav class="tabs"><div class="in">${tabs.map(t=>`<button data-tab="${t[0]}" class="${t[0]===S.tab?'on':''}"><span class="ic">${t[1]}</span>${t[2]}</button>`).join('')}</div></nav>`;
+  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;render()});
+  $('#menu').onclick=openMenu;
+  const fn={today:viewToday,mine:viewMine,days:viewDays,pay:viewPay,roles:viewRoles,people:viewPeople}[S.tab];
+  fn().catch(e=>{$('#main').innerHTML=`<div class="err">${esc(e.message)}</div>`});
+}
+
+// ---------- выбор времени 24ч ----------
+function timePick(id,val){
+  const [h,m]=(val||'').slice(0,5).split(':');
+  const hs=[...Array(24)].map((_,i)=>String(i).padStart(2,'0'));
+  const ms=[...Array(12)].map((_,i)=>String(i*5).padStart(2,'0'));if(m&&!ms.includes(m))ms.push(m),ms.sort();
+  const o=(arr,cur)=>`<option value="">--</option>`+arr.map(x=>`<option ${x===cur?'selected':''}>${x}</option>`).join('');
+  return `<div class="tp"><select id="${id}_h" aria-label="Часы">${o(hs,h)}</select><span>:</span><select id="${id}_m" aria-label="Минуты">${o(ms,m)}</select></div>`;
+}
+function timeVal(id){const h=$('#'+id+'_h').value,m=$('#'+id+'_m').value;if(h===''&&m==='')return '';return (h||'00')+':'+(m||'00')}
+function bindTime(id,cb){const hs=$('#'+id+'_h'),ms=$('#'+id+'_m');
+  hs.onchange=()=>{if(hs.value!==''&&ms.value==='')ms.value='00';cb(timeVal(id))};ms.onchange=()=>{if(ms.value!==''&&hs.value==='')return;cb(timeVal(id))}}
+
+// ---------- форма дня ----------
+// ctx: {user:{id,name}, date, day (запись или null), readonly}
+function dayForm(el,ctx,onSaved){
+  const st=S.st, normSet=+(st.settings.norm_hours||8)||8, d=ctx.day;
+  const roles=st.roles.filter(r=>r.active);
+  let start=d?hm(d.start_m):'', end=d?hm(d.end_m):'', role=d?.role_id??st.last_role??'', tips=d?String(d.tips):'';
+  if(!d&&ctx.user.id!==st.me.id)role='';
+  const roleInfo=rid=>{
+    if(d&&d.role_id==rid)return{type:d.pay_type,amount:+d.amount,norm:+d.norm_hours,name:d.role_name};
+    const r=st.roles.find(x=>x.id==rid);return r?{type:r.pay_type,amount:+r.amount,norm:normSet,name:r.name}:null};
+  const draw=()=>{
+    let s=tmin(start),e=tmin(end),H=0;
+    if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
+    const info=role?roleInfo(role):null, isW=info?.type==='waiter';
+    const base=info&&H?basePay(info.type,info.amount,info.norm,H,ctx.date):0;
+    const t=isW?Math.max(+tips||0,0):0, pay=Math.max(base-t,0);
+    const ok=H>0&&H<=20&&info&&info.amount>0;
+    const opts=`<option value="">— должность —</option>`+roles.map(r=>`<option value="${r.id}" ${r.id==role?'selected':''}>${esc(r.name)}</option>`).join('')
+      +(role&&!roles.some(r=>r.id==role)&&d?`<option value="${d.role_id}" selected>${esc(d.role_name)}</option>`:'');
+    let calc='';
+    if(H>0&&info){
+      const short=H<info.norm;
+      calc=`<div class="slot">
+        <div class="row"><div class="grow t">${hm(s)}–${hm(e)}</div><div class="b">${hrs(H)}</div></div>
+        ${isW?`<div class="line small"><div>Ставка за день${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>
+               <div class="line small"><div>Чаевые</div><div>− ${money(t)}</div></div>`
+             :`<div class="line small"><div>Ставка дня (оклад ${money(info.amount)})${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>`}
+        ${info.amount>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Для этой должности не задан оклад</div>`}
+        ${H>20?`<div class="small" style="color:var(--bad);margin-top:4px">Больше 20 часов — проверьте время</div>`:''}
+      </div>
+      <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">${isW?'От заведения':'К оплате за день'}</div><div class="total">${money(pay)}</div>
+        ${isW&&t?`<div class="mut small">Всего с чаевыми: ${money(pay+t)}</div>`:''}
+        ${isW&&t>=base&&base>0?`<div class="small" style="color:var(--warn)">Чаевых больше ставки — от заведения 0</div>`:''}</div></div>`;
+    }else if(!ctx.readonly)calc=`<div class="mut small" style="margin-top:10px">Укажите, во сколько пришли и ушли.</div>`;
+    el.innerHTML=`
+      ${ctx.readonly?`<div class="big">${hm(d.start_m)}–${hm(d.end_m)}</div><div class="mut">${esc(d.role_name)}</div>`:
+       `<div class="two"><div><label class="f">Пришёл</label>${timePick('fs',start)}</div><div><label class="f">Ушёл</label>${timePick('fe',end)}</div></div>
+        <label class="f">Кем работал</label><select id="frole">${opts}</select>
+        ${isW?`<label class="f">Чаевые за день, ֏</label><input id="ftips" type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(tips)}">`:''}`}
+      ${calc}
+      <div id="ferr"></div>
+      ${ctx.readonly?'':`<button class="pri wide" id="fsave" style="margin-top:14px" ${ok?'':'disabled'}>${d?'Сохранить изменения':'Сохранить'}</button>
+        ${d?`<button class="ghost danger wide" id="fdel" style="margin-top:6px">Удалить день</button>`:''}`}`;
+    if(ctx.readonly)return;
+    bindTime('fs',v=>{start=v;draw()});bindTime('fe',v=>{end=v;draw()});
+    $('#frole').onchange=x=>{role=x.target.value;draw()};
+    const ti=$('#ftips');if(ti){ti.oninput=x=>{tips=x.target.value;const c=ti.selectionStart;draw();const n=$('#ftips');n.focus();try{n.setSelectionRange(c,c)}catch(e){}}}
+    const save=$('#fsave');if(save)save.onclick=async()=>{save.disabled=true;
+      try{await rpc('pw_save_day',{p_token:S.token,p_user_id:ctx.user.id,p_date:ctx.date,p_start:start,p_end:end,p_role_id:+role,p_tips:isW?(+tips||0):0});
+        toast('Сохранено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`;save.disabled=false}};
+    const del=$('#fdel');if(del)del.onclick=async()=>{if(!confirm('Удалить этот день?'))return;
+      try{await rpc('pw_delete_day',{p_token:S.token,p_user_id:ctx.user.id,p_date:ctx.date});toast('Удалено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+  };
+  draw();
+}
+
+function sheet(html){const bg=document.createElement('div');bg.className='sheet-bg';
+  bg.innerHTML=`<div class="sheet">${html}</div>`;bg.onclick=e=>{if(e.target===bg)bg.remove()};document.body.appendChild(bg);
+  return {el:bg.querySelector('.sheet'),close:()=>bg.remove()}}
+
+// ---------- Сегодня (сотрудник) ----------
+async function viewToday(){
+  const st=S.st,today=st.today;
+  const list=await rpc('pw_days',{p_token:S.token,p_from:today,p_to:today,p_user_id:st.me.id});
+  const day=list[0]||null, locked=day&&day.status==='confirmed';
+  $('#main').innerHTML=`<div class="card"><div class="row"><div class="grow"><div class="mut small">Сегодня</div><div class="b" style="font-size:20px">${dlabel(today)}</div></div>
+    ${day?`<span class="pill ${day.status}">${locked?'Подтверждено':'Ждёт подтверждения'}</span>`:''}</div>
+    <div id="form"></div></div>
+    ${locked?'<div class="mut small" style="padding:0 6px">День подтверждён. Изменить может только админ.</div>':''}`;
+  dayForm($('#form'),{user:st.me,date:today,day,readonly:locked},async()=>{await refreshState();render()});
+}
+
+// ---------- карточки ----------
+function dayCard(d,showName,actions){
+  const w=d.pay_type==='waiter', short=+d.hours<+d.norm_hours;
+  return `<div class="card ${actions?'tap':''}" ${actions?`data-day="${d.id}"`:''}>
+    <div class="row"><div class="grow"><div class="b">${showName?esc(d.user_name):dlabel(d.work_date)}</div>
+      <div class="mut small">${showName?dlabel(d.work_date)+' · ':''}${hm(d.start_m)}–${hm(d.end_m)} · ${hrs(d.hours)}</div></div>
+      <span class="pill ${d.status}">${d.status==='pending'?'Ждёт':'✓'}</span></div>
+    <div class="line small"><div>${esc(d.role_name)}${short?' <span style="color:var(--warn)">· неполный</span>':''}</div><div>${money(d.base_pay)}</div></div>
+    ${w?`<div class="line small"><div>Чаевые</div><div>− ${money(d.tips)}</div></div>`:''}
+    <div class="line"><div class="b">${w?'От заведения':'К оплате'}</div><div class="b">${money(d.pay)}</div></div>
+    ${w?`<div class="mut small right">всего с чаевыми ${money(+d.pay+(+d.tips))}</div>`:''}
+    ${actions&&d.status==='pending'?`<button class="okb wide sm" data-confirm="${d.id}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
+}
+function roleLines(roles){
+  return Object.entries(roles).map(([k,v])=>`<div class="line small"><div>${esc(k)} <span class="mut">${hrs(v.hours)} · ${v.days} дн.${v.waiter?` · чаевые ${money(v.tips)}`:''}</span></div><div>${money(v.pay)}</div></div>`).join('');
+}
+
+// ---------- Мои дни (сотрудник) ----------
+async function viewMine(){
+  const list=await rpc('pw_days',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user_id:S.st.me.id});
+  const s=summarize(list);
+  $('#main').innerHTML=periodNav()+`<div class="card"><div class="mut small">К выплате за период</div><div class="big">${money(s.pay)}</div>
+      <div class="mut small">${hrs(s.hours)} · ${list.length} дн.${s.tips?` · чаевые ${money(s.tips)} · всего с чаевыми ${money(s.pay+s.tips)}`:''}</div>
+      ${s.pending?`<div class="small" style="color:var(--warn);margin-top:4px">Из них ждёт подтверждения: ${money(s.pending)}</div>`:''}
+      ${list.length?`<div style="margin-top:10px">${roleLines(s.roles)}</div>`:''}</div>
+    <div class="h2">По дням</div>`+(list.length?list.map(d=>dayCard(d,false)).join(''):'<div class="empty">Дней нет</div>');
+  bindPeriod();
+}
+
+// ---------- Дни (админ) ----------
+async function viewDays(){
+  const p=S.period;
+  const all=await rpc('pw_days',{p_token:S.token,p_from:p.from,p_to:p.to,p_user_id:null});
+  const pend=all.filter(d=>d.status==='pending'), list=S.filter==='pending'?pend:all;
+  const by={};list.forEach(d=>(by[d.work_date]=by[d.work_date]||[]).push(d));
+  const dates=Object.keys(by).sort().reverse();
+  $('#main').innerHTML=periodNav()+
+    `<div class="seg"><button data-f="pending" class="${S.filter==='pending'?'on':''}">Ждут (${pend.length})</button><button data-f="all" class="${S.filter==='all'?'on':''}">Все</button></div>
+    <div class="two"><button id="addDay">＋ Внести день</button><button class="okb" id="confAll" ${pend.length?'':'disabled'}>Подтвердить все</button></div>`+
+    (dates.length?dates.map(dt=>`<div class="h2">${dlabel(dt)}</div>`+by[dt].map(d=>dayCard(d,true,true)).join('')).join(''):
+     `<div class="empty">${S.filter==='pending'?'Всё подтверждено 👍':'Дней нет'}</div>`);
+  bindPeriod();
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
+  document.querySelectorAll('[data-confirm]').forEach(b=>b.onclick=async e=>{e.stopPropagation();b.disabled=true;
+    try{await rpc('pw_confirm',{p_token:S.token,p_ids:[+b.dataset.confirm]});toast('Подтверждено');render()}catch(er){toast(er.message);b.disabled=false}});
+  $('#confAll').onclick=async()=>{if(!confirm(`Подтвердить ${pend.length} дн.?`))return;
+    try{await rpc('pw_confirm',{p_token:S.token,p_ids:pend.map(d=>d.id)});toast('Подтверждено');render()}catch(e){toast(e.message)}};
+  document.querySelectorAll('[data-day]').forEach(c=>c.onclick=()=>{const d=all.find(x=>x.id==c.dataset.day);openDayEditor({id:d.user_id,name:d.user_name},d.work_date,d)});
+  $('#addDay').onclick=openAddDay;
+}
+function openDayEditor(user,date,day){
+  const sh=sheet(`<div class="row"><h3 class="grow">${esc(user.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <div class="mut">${dlabel(date)}</div><div id="sf"></div>`);
+  sh.el.querySelector('#cls').onclick=sh.close;
+  dayForm(sh.el.querySelector('#sf'),{user,date,day},()=>{sh.close();render()});
+}
+function openAddDay(){
+  const users=(S.st.users||[]).filter(u=>u.active&&u.access==='worker');
+  if(!users.length)return toast('Сначала добавьте сотрудников');
+  const sh=sheet(`<div class="row"><h3 class="grow">Внести день</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Сотрудник</label><select id="au">${users.map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
+    <label class="f">Дата</label><input type="date" id="ad" value="${S.st.today}" max="${S.st.today}">
+    <button class="pri wide" id="anext" style="margin-top:14px">Далее</button>`);
+  sh.el.querySelector('#cls').onclick=sh.close;
+  sh.el.querySelector('#anext').onclick=async()=>{const uid=+sh.el.querySelector('#au').value,dt=sh.el.querySelector('#ad').value;if(!uid||!dt)return;
+    const list=await rpc('pw_days',{p_token:S.token,p_from:dt,p_to:dt,p_user_id:uid});
+    sh.close();openDayEditor({id:uid,name:users.find(u=>u.id===uid).name},dt,list[0]||null)};
+}
+
+// ---------- Зарплаты (админ) ----------
+async function viewPay(){
+  const list=await rpc('pw_days',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user_id:null});
+  const by={};list.forEach(d=>(by[d.user_id]=by[d.user_id]||{name:d.user_name,list:[]}).list.push(d));
+  const rows=Object.entries(by).map(([id,v])=>({id,name:v.name,s:summarize(v.list),n:v.list.length})).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  const all=summarize(list);
+  $('#main').innerHTML=periodNav()+
+    `<div class="card"><div class="mut small">Всего к выплате за период</div><div class="big">${money(all.pay)}</div>
+      <div class="mut small">${hrs(all.hours)}${all.tips?` · чаевые официантов ${money(all.tips)}`:''}</div>
+      ${all.pending?`<div class="small" style="color:var(--warn);margin-top:4px">Не подтверждено: ${money(all.pending)}</div>`:''}</div>`+
+    (rows.length?rows.map(r=>`<div class="card tap" data-u="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
+        <div class="mut small">${hrs(r.s.hours)} · ${r.n} дн.${r.s.tips?' · чаевые '+money(r.s.tips):''}</div></div>
+        <div class="right"><div class="b" style="font-size:18px">${money(r.s.pay)}</div>${r.s.pending?`<div class="small" style="color:var(--warn)">ждёт ${money(r.s.pending)}</div>`:''}</div></div>
+        <div class="det" hidden style="margin-top:8px">${roleLines(r.s.roles)}
+          ${r.s.tips?`<div class="line small"><div>Всего с чаевыми</div><div>${money(r.s.pay+r.s.tips)}</div></div>`:''}</div></div>`).join('')
+      :'<div class="empty">За период ничего нет</div>');
+  bindPeriod();
+  document.querySelectorAll('[data-u]').forEach(c=>c.onclick=()=>{const d=c.querySelector('.det');d.hidden=!d.hidden});
+}
+
+// ---------- Должности и настройки (админ) ----------
+async function viewRoles(){
+  await refreshState();const st=S.st,ss=st.settings;
+  $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая должность</button>`+
+    (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
+      <div class="mut small">${r.pay_type==='waiter'?'Ставка за день − чаевые':'Оклад в месяц'}${r.active?'':' · отключена'}</div></div>
+      <div class="b">${money(r.amount)}</div></div></div>`).join(''):'<div class="empty">Должностей пока нет</div>')+
+    `<div class="h2">Настройки расчёта</div><div class="card">
+      <label class="f">Рабочих дней в неделю</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
+      <label class="f">Полный день, часов</label><input id="sNorm" type="number" inputmode="decimal" step="0.5" value="${esc(ss.norm_hours||8)}">
+      <div class="mut small" style="margin-top:4px">Оклад: ставка дня = оклад × 7 ÷ (дней в неделю × дней в месяце). Неполный день — пропорционально часам, для официанта тоже.</div>
+      <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
+      <div class="mut small" style="margin-top:4px">До этого времени ночная смена относится к предыдущему дню.</div>
+      <button class="wide" id="sSave" style="margin-top:12px">Сохранить настройки</button></div>`;
+  $('#addRole').onclick=()=>roleSheet(null);
+  document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
+  $('#sSave').onclick=async()=>{try{
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['day_starts',timeVal('sDay')||'06:00']])
+      await rpc('pw_setting_save',{p_token:S.token,p_key:k,p_value:v});
+    toast('Сохранено');render()}catch(e){toast(e.message)}};
+}
+function roleSheet(r){
+  const sh=sheet(`<div class="row"><h3 class="grow">${r?'Должность':'Новая должность'}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Официант">
+    <label class="f">Тип оплаты</label><select id="rt">${Object.entries(PAYTYPE).map(([k,v])=>`<option value="${k}" ${(r?.pay_type||'salary')===k?'selected':''}>${v}</option>`).join('')}</select>
+    <label class="f" id="rlbl"></label><input id="rr" type="number" inputmode="numeric" value="${r?+r.amount:''}">
+    <div class="mut small" id="rhint" style="margin-top:4px"></div>
+    <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
+    <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
+    <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;
+  const upd=()=>{const w=el.querySelector('#rt').value==='waiter';
+    el.querySelector('#rlbl').textContent=w?'Ставка за полный день, ֏':'Оклад в месяц, ֏';
+    el.querySelector('#rhint').textContent=w?'К оплате = ставка − чаевые за день, но не меньше 0. Например, 15 000.':'Платится за каждый рабочий день по формуле ставки дня.';
+    if(!r&&w&&!el.querySelector('#rr').value)el.querySelector('#rr').value=15000};
+  el.querySelector('#rt').onchange=upd;upd();
+  el.querySelector('#rsv').onclick=async()=>{try{await rpc('pw_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
+      p_pay_type:el.querySelector('#rt').value,p_amount:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0});
+    sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+}
+
+// ---------- Люди (админ) ----------
+async function viewPeople(){
+  await refreshState();const us=S.st.users||[];
+  $('#main').innerHTML=`<button class="pri wide" id="addU" style="margin-top:8px">＋ Добавить сотрудника</button>`+
+    us.map(u=>`<div class="card tap" data-p="${u.id}"><div class="row"><div class="grow"><div class="b">${esc(u.name)}</div>
+      <div class="mut small">${esc(u.login)} · ${ACCESS[u.access]}${u.active?'':' · отключён'}</div></div><span class="mut">›</span></div></div>`).join('');
+  $('#addU').onclick=()=>userSheet(null);
+  document.querySelectorAll('[data-p]').forEach(c=>c.onclick=()=>userSheet(us.find(u=>u.id==c.dataset.p)));
+}
+function userSheet(u){
+  const self=u&&u.id===S.st.me.id;
+  const sh=sheet(`<div class="row"><h3 class="grow">${u?'Сотрудник':'Новый сотрудник'}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Имя</label><input id="un" value="${esc(u?.name||'')}" placeholder="Имя Ф.">
+    <label class="f">Логин</label><input id="ul" autocapitalize="none" autocorrect="off" value="${esc(u?.login||'')}">
+    <label class="f">${u?'Новый пароль (оставьте пустым, чтобы не менять)':'Пароль'}</label><input id="up" type="text" autocomplete="new-password">
+    <label class="f">Доступ</label><select id="ua" ${self?'disabled':''}>${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${(u?.access||'worker')===k?'selected':''}>${v}</option>`).join('')}</select>
+    <label class="chk"><input type="checkbox" id="uac" ${!u||u.active?'checked':''} ${self?'disabled':''}> Активен (может входить)</label>
+    <div id="ue"></div><button class="pri wide" id="usv" style="margin-top:12px">Сохранить</button>`);
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;
+  el.querySelector('#usv').onclick=async()=>{try{await rpc('pw_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,
+      p_name:el.querySelector('#un').value,p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null});
+    sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+}
+
+// ---------- меню ----------
+function openMenu(){
+  const sh=sheet(`<div class="row"><h3 class="grow">${esc(S.st.me.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <div class="mut">${esc(S.st.me.login)} · ${ACCESS[S.st.me.access]}</div>
+    <div class="h2">Сменить пароль</div>
+    <input id="po" type="password" placeholder="Текущий пароль" autocomplete="current-password" style="margin-bottom:8px">
+    <input id="pn" type="password" placeholder="Новый пароль" autocomplete="new-password">
+    <div id="pe"></div><button class="wide" id="psv" style="margin-top:10px">Сменить пароль</button>
+    <button class="wide danger" id="out" style="margin-top:20px">Выйти</button>`);
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;el.querySelector('#out').onclick=()=>{sh.close();logout()};
+  el.querySelector('#psv').onclick=async()=>{try{await rpc('pw_change_pw',{p_token:S.token,p_old:el.querySelector('#po').value,p_new:el.querySelector('#pn').value});sh.close();toast('Пароль изменён')}
+    catch(e){el.querySelector('#pe').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+}
+
+// ---------- старт ----------
+(async()=>{
+  S.token=lsGet();
+  if(S.token){try{await refreshState();return render()}catch(e){}}
+  try{if(await rpc('pw_need_setup',{}))return renderSetup()}catch(e){}
+  renderLogin();
+})();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.st){refreshState().then(()=>{if(S.tab==='today')render()}).catch(()=>{})}});
+</script>
+</body>
+</html>
