@@ -124,7 +124,8 @@ function summarize(list){
   const r={hours:0,pay:0,taxi:0,pendingTotal:0,roles:{}};
   for(const s of list){r.hours+=+s.hours;r.pay+=+s.pay;r.taxi+=+s.taxi;
     if(s.status==='pending')r.pendingTotal+=(+s.pay)+(+s.taxi);
-    const k=s.role;r.roles[k]=r.roles[k]||{hours:0,pay:0,shifts:0};r.roles[k].hours+=+s.hours;r.roles[k].pay+=+s.pay;r.roles[k].shifts++}
+    const k=s.role;r.roles[k]=r.roles[k]||{hours:0,pay:0,days:new Set()};r.roles[k].hours+=+s.hours;r.roles[k].pay+=+s.pay;r.roles[k].days.add(s.user_id+'|'+s.date)}
+  for(const k in r.roles)r.roles[k].shifts=r.roles[k].days.size;
   r.total=r.pay+r.taxi;return r;
 }
 
@@ -150,7 +151,7 @@ async function refreshState(){setState(await rpc('pr_state',{p_token:S.token}))}
 function tabsFor(a){
   if(a==='worker')return[['today','🕘','Сегодня'],['mine','📋','Мои смены']];
   if(a==='chef')return[['today','🕘','Сегодня'],['shifts','✅','Смены'],['pay','💰','Зарплаты']];
-  return[['shifts','✅','Смены'],['pay','💰','Зарплаты'],['roles','🏷️','Роли'],['people','👥','Люди']];
+  return[['shifts','✅','Смены'],['pay','💰','Зарплаты'],['roles','🏷️','Должности'],['people','👥','Люди']];
 }
 function render(){
   if(!S.st)return renderLogin();
@@ -187,49 +188,55 @@ function bindTime(id,cb){const hs=$('#'+id+'_h'),ms=$('#'+id+'_m');
 
 // ---------- форма дня (общая для работника и шефа) ----------
 // ctx: {user_id,user_name,date,day(existing grouped day or null),readonly,lastRole}
+function daysInMonth(ds){const d=pd(ds);return new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
+// ставка выхода = оклад × 7 / (раб. дней в неделю × дней в месяце)
+function dayRate(sal,ds){const w=+(S.st.settings.week_days||6)||6;return Math.round(sal*7/(w*daysInMonth(ds)))}
+
+// ctx: {user (сотрудник), date, day, readonly}
 function dayForm(el,ctx,onSaved){
-  const st=S.st, split=tmin(st.settings.split||'17:00'), taxi=+st.settings.taxi||0;
+  const st=S.st, taxi=+st.settings.taxi||0, normSet=+(st.settings.norm_hours||8)||8, user=ctx.user||{};
   let taxiAfter=tmin(st.settings.taxi_after||'23:00');if(taxiAfter<tmin(st.settings.day_starts||'06:00'))taxiAfter+=1440;
   const roles=st.roles.filter(r=>r.active);
-  const d=ctx.day;
+  const d=ctx.day, dRow=d?(d.slots[1]||d.slots[2]):null;
   let start=d?hm(d.start):'', end=d?hm(d.end):'';
-  const role={1:d?.slots[1]?.role_id??ctx.lastRole?.['1']??'',2:d?.slots[2]?.role_id??ctx.lastRole?.['2']??ctx.lastRole?.['1']??''};
-  const rateFor=(sl,rid)=>{const ex=d?.slots[sl];const r=st.roles.find(x=>x.id==rid);if(ex&&ex.role_id==rid)return{t:ex.rate_type,r:+ex.rate,n:+(ex.norm_hours??r?.norm_hours??0)};return r?{t:r.rate_type,r:+r.rate,n:+r.norm_hours}:null};
+  let role=dRow?.role_id??ctx.lastRole?.['1']??user.role_id??'';
+  const salFor=rid=>{if(dRow&&dRow.role_id==rid&&dRow.rate_type==='month')return{sal:+dRow.rate,norm:+(dRow.norm_hours||normSet),own:true};
+    const r=st.roles.find(x=>x.id==rid);if(!r)return null;
+    const own=user.role_id==rid&&+user.salary>0;return{sal:own?+user.salary:+r.base_salary,norm:normSet,own}};
   const draw=()=>{
-    let s=tmin(start),e=tmin(end),parts=[];
-    if(s!=null&&e!=null){if(e<=s)e+=1440;
-      if(s<split)parts.push({sl:1,a:s,b:Math.min(e,split)});
-      if(e>split)parts.push({sl:2,a:Math.max(s,split),b:e});
-      parts=parts.filter(p=>p.b>p.a)}
-    let tot=0,th=0,ok=parts.length>0;
-    const slotsHtml=parts.map(p=>{const h=(p.b-p.a)/60;th+=h;const rr=role[p.sl]?rateFor(p.sl,role[p.sl]):null;
-      let pay=0;if(rr)pay=calcPay(rr,h);else ok=false;tot+=pay;
-      const opts=`<option value="">— выберите роль —</option>`+roles.map(r=>`<option value="${r.id}" ${r.id==role[p.sl]?'selected':''}>${esc(r.name)}</option>`).join('')
-        +(role[p.sl]&&!roles.some(r=>r.id==role[p.sl])&&d?.slots[p.sl]?`<option value="${d.slots[p.sl].role_id}" selected>${esc(d.slots[p.sl].role)}</option>`:'');
-      return `<div class="slot"><div class="row"><div class="grow t">Смена ${p.sl} · ${hm(p.a)}–${hm(p.b)}</div><div class="b">${hrs(h)}</div></div>
-        ${ctx.readonly?`<div class="mut" style="margin-top:4px">${esc(d?.slots[p.sl]?.role||'')}</div>`:`<select data-role="${p.sl}" style="margin-top:8px">${opts}</select>`}
-        <div class="row small mut" style="margin-top:6px"><div class="grow">${rr?rateText(rr,h):''}</div><div class="b" style="color:var(--ink)">${money(pay)}</div></div></div>`}).join('');
-    const hasTaxi=parts.length>0&&e>taxiAfter;if(hasTaxi)tot+=taxi;
+    let s=tmin(start),e=tmin(end),H=0;
+    if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
+    const info=role?salFor(role):null, rate=info?dayRate(info.sal,ctx.date):0;
+    const pay=info&&H?Math.round(rate*Math.min(H/info.norm,1)):0;
+    const hasTaxi=H>0&&user.taxi_ok!==false&&e>taxiAfter;
+    const ok=H>0&&info&&info.sal>0;
+    const rname=dRow&&dRow.role_id==role?dRow.role:(st.roles.find(r=>r.id==role)?.name||'');
+    const opts=`<option value="">— должность —</option>`+roles.map(r=>`<option value="${r.id}" ${r.id==role?'selected':''}>${esc(r.name)}${r.id==user.role_id?' (основная)':''}</option>`).join('')
+      +(role&&!roles.some(r=>r.id==role)&&dRow?`<option value="${dRow.role_id}" selected>${esc(dRow.role)}</option>`:'');
     el.innerHTML=`
-      ${ctx.readonly?'':`<div class="two"><div><label class="f">С</label>${timePick('fs',start)}</div><div><label class="f">До</label>${timePick('fe',end)}</div></div>`}
-      ${ctx.readonly&&d?`<div class="big">${hm(d.start)}–${hm(d.end)}</div>`:''}
-      ${slotsHtml}
-      ${hasTaxi?`<div class="slot"><div class="row"><div class="grow t">🚕 Такси</div><div class="b">+${money(taxi)}</div></div></div>`:''}
-      ${parts.length?`<div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">Итого за день · ${hrs(th)}</div><div class="total">${money(tot)}</div></div></div>`:
-        (ctx.readonly?'':`<div class="mut small" style="margin-top:10px">Укажите время начала и конца. До ${hm(split)} — смена 1, после — смена 2.</div>`)}
+      ${ctx.readonly?`<div class="big">${hm(d.start)}–${hm(d.end)}</div><div class="mut">${esc(rname)}</div>`:
+       `<div class="two"><div><label class="f">Пришёл</label>${timePick('fs',start)}</div><div><label class="f">Ушёл</label>${timePick('fe',end)}</div></div>
+        <label class="f">Кем работал</label><select id="frole">${opts}</select>`}
+      ${H>0?`<div class="slot">
+          <div class="row"><div class="grow t">Выход · ${hm(s)}–${hm(e)}</div><div class="b">${hrs(H)}</div></div>
+          ${info?`<div class="row small mut" style="margin-top:6px"><div class="grow">Ставка выхода${info.sal?` (оклад ${money(info.sal)})`:''}</div><div>${money(rate)}</div></div>
+          ${H<info.norm?`<div class="row small" style="margin-top:4px;color:var(--warn)"><div class="grow">Неполный выход: ${hrs(H)} из ${hrs(info.norm)}</div><div>${money(pay)}</div></div>`:''}
+          ${info.sal>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Для этой должности не задан оклад</div>`}`:''}
+        </div>
+        ${hasTaxi?`<div class="slot"><div class="row"><div class="grow t">🚕 Такси</div><div class="b">+${money(taxi)}</div></div></div>`:''}
+        <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">Итого за день</div><div class="total">${money(pay+(hasTaxi?taxi:0))}</div></div></div>`:
+        (ctx.readonly?'':`<div class="mut small" style="margin-top:10px">Укажите, во сколько пришли и ушли.</div>`)}
       <div id="ferr"></div>
       ${ctx.readonly?'':`<button class="pri wide" id="fsave" style="margin-top:14px" ${ok?'':'disabled'}>${d?'Сохранить изменения':'Сохранить'}</button>
         ${d?`<button class="ghost danger wide" id="fdel" style="margin-top:6px">Удалить день</button>`:''}`}`;
     if(ctx.readonly)return;
     bindTime('fs',v=>{start=v;draw()});bindTime('fe',v=>{end=v;draw()});
-    el.querySelectorAll('[data-role]').forEach(x=>x.onchange=()=>{role[x.dataset.role]=x.value;draw()});
+    $('#frole').onchange=x=>{role=x.target.value;draw()};
     const save=$('#fsave');if(save)save.onclick=async()=>{save.disabled=true;
-      try{const has=n=>parts.some(p=>p.sl===n);
-        await rpc('pr_save_day',{p_token:S.token,p_user:ctx.user_id,p_date:ctx.date,p_start:start,p_end:end,
-          p_role1:has(1)?+role[1]:null,p_role2:has(2)?+role[2]:null});
+      try{await rpc('pr_save_day',{p_token:S.token,p_user:user.id,p_date:ctx.date,p_start:start,p_end:end,p_role1:+role,p_role2:+role});
         toast('Сохранено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`;save.disabled=false}};
-    const del=$('#fdel');if(del)del.onclick=async()=>{if(!confirm('Удалить смены за этот день?'))return;
-      try{await rpc('pr_delete_day',{p_token:S.token,p_user:ctx.user_id,p_date:ctx.date});toast('Удалено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+    const del=$('#fdel');if(del)del.onclick=async()=>{if(!confirm('Удалить смену за этот день?'))return;
+      try{await rpc('pr_delete_day',{p_token:S.token,p_user:user.id,p_date:ctx.date});toast('Удалено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
   };
   draw();
 }
@@ -248,7 +255,7 @@ async function viewToday(){
     ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>
     <div id="form"></div></div>
     ${locked?'<div class="mut small" style="padding:0 6px">Смена подтверждена шеф-поваром. Изменить может только он.</div>':''}`;
-  dayForm($('#form'),{user_id:st.me.id,date:today,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
+  dayForm($('#form'),{user:st.me,date:today,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
 }
 
 // ---------- Мои смены (работник) ----------
@@ -264,7 +271,7 @@ function summaryCard(sum){
     <div class="mut small">${hrs(sum.hours)} · оплата ${money(sum.pay)} · такси ${money(sum.taxi)}</div>
     ${sum.pendingTotal?`<div class="small" style="color:var(--warn);margin-top:4px">Из них ждёт подтверждения: ${money(sum.pendingTotal)}</div>`:''}
     ${Object.keys(sum.roles).length?`<div style="margin-top:10px">`+Object.entries(sum.roles).map(([k,v])=>
-      `<div class="line"><div>${esc(k)}<div class="mut small">${hrs(v.hours)} · ${v.shifts} смен</div></div><div class="b">${money(v.pay)}</div></div>`).join('')+`</div>`:''}</div>`;
+      `<div class="line"><div>${esc(k)}<div class="mut small">${hrs(v.hours)} · ${v.shifts} вых.</div></div><div class="b">${money(v.pay)}</div></div>`).join('')+`</div>`:''}</div>`;
 }
 function dayCard(d,showName,actions){
   const sl=[1,2].map(n=>d.slots[n]).filter(Boolean);
@@ -272,7 +279,7 @@ function dayCard(d,showName,actions){
     <div class="row"><div class="grow"><div class="b">${showName?esc(d.user_name):dlabel(d.date)}</div>
       <div class="mut small">${showName?dlabel(d.date)+' · ':''}${hm(d.start)}–${hm(d.end)} · ${hrs(d.hours)}</div></div>
       <span class="pill ${d.pending?'pending':'confirmed'}">${d.pending?'Ждёт':'✓'}</span></div>
-    ${sl.map(s=>`<div class="line small"><div>Смена ${s.slot} · ${esc(s.role)} <span class="mut">${hrs(s.hours)}</span></div><div>${money(s.pay)}</div></div>`).join('')}
+    <div class="line small"><div>${esc([...new Set(sl.map(s=>s.role))].join(' / '))}${d.hours<+(sl[0].norm_hours||0)?' <span style="color:var(--warn)">· неполный</span>':''}</div><div>${money(d.pay)}</div></div>
     ${d.taxi?`<div class="line small"><div>🚕 Такси</div><div>${money(d.taxi)}</div></div>`:''}
     <div class="line"><div class="b">Итого</div><div class="b">${money(d.total)}</div></div>
     ${actions&&d.pending?`<button class="okb wide sm" data-confirm="${d.ids.join(',')}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
@@ -306,7 +313,7 @@ function openDayEditor(uid,name,date,day){
   const sh=sheet(`<div class="row"><h3 class="grow">${esc(name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
     <div class="mut">${dlabel(date)}</div><div id="sf"></div>`);
   sh.el.querySelector('#cls').onclick=sh.close;
-  dayForm(sh.el.querySelector('#sf'),{user_id:uid,date,day},()=>{sh.close();render()});
+  dayForm(sh.el.querySelector('#sf'),{user:(S.st.users||[]).find(u=>u.id===uid)||{id:uid},date,day},()=>{sh.close();render()});
 }
 function openAddShift(){
   const users=(S.st.users||[]).filter(u=>u.active);
@@ -333,7 +340,7 @@ async function viewPay(){
     (rows.length?rows.map(r=>`<div class="card tap" data-u="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
         <div class="mut small">${hrs(r.sum.hours)}${r.sum.taxi?' · такси '+money(r.sum.taxi):''}</div></div>
         <div class="right"><div class="b" style="font-size:18px">${money(r.sum.total)}</div>${r.sum.pendingTotal?`<div class="small" style="color:var(--warn)">ждёт ${money(r.sum.pendingTotal)}</div>`:''}</div></div>
-        <div class="det" hidden style="margin-top:8px">${Object.entries(r.sum.roles).map(([k,v])=>`<div class="line small"><div>${esc(k)} <span class="mut">${hrs(v.hours)} · ${v.shifts} смен</span></div><div>${money(v.pay)}</div></div>`).join('')}
+        <div class="det" hidden style="margin-top:8px">${Object.entries(r.sum.roles).map(([k,v])=>`<div class="line small"><div>${esc(k)} <span class="mut">${hrs(v.hours)} · ${v.shifts} вых.</span></div><div>${money(v.pay)}</div></div>`).join('')}
           ${r.sum.taxi?`<div class="line small"><div>🚕 Такси</div><div>${money(r.sum.taxi)}</div></div>`:''}</div></div>`).join('')
       :'<div class="empty">Смен за период нет</div>');
   bindPeriod();
@@ -342,65 +349,68 @@ async function viewPay(){
 
 // ---------- Роли (админ) ----------
 async function viewRoles(){
-  await refreshState();const st=S.st;
-  $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая роль</button>`+
+  await refreshState();const st=S.st,ss=st.settings;
+  $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая должность</button>`+
     (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
-      <div class="mut small">${r.rate_type==='hour'?'Почасовая':'За смену · норма '+hrs(r.norm_hours)}${r.active?'':' · отключена'}</div></div>
-      <div class="b">${money(r.rate)}${r.rate_type==='hour'?'<span class="mut small"> /ч</span>':''}</div></div></div>`).join(''):'<div class="empty">Ролей пока нет</div>')+
-    `<div class="h2">Настройки</div><div class="card">
-      <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(st.settings.taxi)}">
-      <label class="f">Такси даётся, если смена заканчивается позже</label>${timePick('sTaxiAfter',st.settings.taxi_after||'23:00')}
-      <label class="f">Граница смен (смена 2 начинается с)</label>${timePick('sSplit',st.settings.split)}
-      <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',st.settings.day_starts)}
+      <div class="mut small">Базовый оклад${r.active?'':' · отключена'}</div></div>
+      <div class="b">${money(r.base_salary)}</div></div></div>`).join(''):'<div class="empty">Должностей пока нет</div>')+
+    `<div class="h2">Настройки расчёта</div><div class="card">
+      <label class="f">Рабочих дней в неделю (норма)</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
+      <label class="f">Полный выход, часов</label><input id="sNorm" type="number" inputmode="decimal" step="0.5" value="${esc(ss.norm_hours||8)}">
+      <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше полного выхода — пропорционально.</div>
+      <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(ss.taxi)}">
+      <label class="f">Такси, если ушёл позже</label>${timePick('sTaxiAfter',ss.taxi_after||'23:00')}
+      <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
       <div class="mut small" style="margin-top:4px">До этого времени ночная смена относится к предыдущему дню.</div>
       <button class="wide" id="sSave" style="margin-top:12px">Сохранить настройки</button></div>`;
   $('#addRole').onclick=()=>roleSheet(null);
   document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
   $('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['taxi',$('#sTaxi').value||'0'],['split',timeVal('sSplit')],['taxi_after',timeVal('sTaxiAfter')],['day_starts',timeVal('sDay')]])
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['taxi',$('#sTaxi').value||'0'],
+                     ['taxi_after',timeVal('sTaxiAfter')],['day_starts',timeVal('sDay')]])
       await rpc('pr_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
 }
 function roleSheet(r){
-  const sh=sheet(`<div class="row"><h3 class="grow">${r?'Роль':'Новая роль'}</h3><button class="ghost" id="cls">Закрыть</button></div>
-    <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Повар">
-    <label class="f">Тип оплаты</label><div class="seg" id="rt"><button data-t="hour">Почасовая</button><button data-t="shift">За смену</button></div>
-    <label class="f" id="rl">Ставка, ֏</label><input id="rr" type="number" inputmode="numeric" value="${r?+r.rate:''}">
-    <div id="rnw"><label class="f">Норма смены, часов</label><input id="rnh" type="number" inputmode="decimal" step="0.5" value="${r?+r.norm_hours:8}">
-    <div class="mut small" style="margin-top:4px">Если отработано меньше нормы — оплата пропорционально часам. Больше нормы — полная ставка.</div></div>
+  const sh=sheet(`<div class="row"><h3 class="grow">${r?'Должность':'Новая должность'}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Официант">
+    <label class="f">Базовый оклад в месяц, ֏</label><input id="rr" type="number" inputmode="numeric" value="${r?+r.base_salary:''}">
+    <div class="mut small" style="margin-top:4px">Платится, когда человек работает не на своей основной должности (или если у него не задан личный оклад).</div>
     <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
     <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
-    <div class="mut small">Новая ставка применяется к новым сменам. Уже внесённые смены сохраняют свою ставку.</div>
     <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
-  let t=r?.rate_type||'hour';const el=sh.el;
-  const seg=()=>{el.querySelectorAll('#rt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));el.querySelector('#rl').textContent=t==='hour'?'Ставка за час, ֏':'Ставка за смену, ֏';el.querySelector('#rnw').hidden=t!=='shift'};seg();
-  el.querySelectorAll('#rt button').forEach(b=>b.onclick=()=>{t=b.dataset.t;seg()});
-  el.querySelector('#cls').onclick=sh.close;
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;
   el.querySelector('#rsv').onclick=async()=>{try{await rpc('pr_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
-      p_rate_type:t,p_rate:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_norm:+el.querySelector('#rnh').value||8});
+      p_salary:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
 // ---------- Люди (админ) ----------
 async function viewPeople(){
-  await refreshState();const us=S.st.users||[];
+  await refreshState();const us=S.st.users||[],rn=id=>S.st.roles.find(r=>r.id==id)?.name;
   $('#main').innerHTML=`<button class="pri wide" id="addU" style="margin-top:8px">＋ Добавить сотрудника</button>`+
     us.map(u=>`<div class="card tap" data-p="${u.id}"><div class="row"><div class="grow"><div class="b">${esc(u.name)}</div>
-      <div class="mut small">${esc(u.login)} · ${ACCESS[u.access]}${u.active?'':' · отключён'}</div></div><span class="mut">›</span></div></div>`).join('');
+      <div class="mut small">${esc(u.login)} · ${u.access==='worker'?esc(rn(u.role_id)||'должность не задана'):ACCESS[u.access]}${u.access!=='admin'&&!u.taxi_ok?' · без такси':''}${u.active?'':' · отключён'}</div></div>
+      <div class="right">${+u.salary?`<div class="b">${money(u.salary)}</div>`:''}<span class="mut">›</span></div></div></div>`).join('');
   $('#addU').onclick=()=>userSheet(null);
   document.querySelectorAll('[data-p]').forEach(c=>c.onclick=()=>userSheet(us.find(u=>u.id==c.dataset.p)));
 }
 function userSheet(u){
+  const roles=S.st.roles;
   const sh=sheet(`<div class="row"><h3 class="grow">${u?'Сотрудник':'Новый сотрудник'}</h3><button class="ghost" id="cls">Закрыть</button></div>
-    <label class="f">Имя</label><input id="un" value="${esc(u?.name||'')}">
+    <label class="f">Имя</label><input id="un" value="${esc(u?.name||'')}" placeholder="Имя Ф.">
     <label class="f">Логин</label><input id="ul" autocapitalize="none" autocorrect="off" value="${esc(u?.login||'')}">
     <label class="f">${u?'Новый пароль (оставьте пустым, чтобы не менять)':'Пароль'}</label><input id="up" type="text" autocomplete="new-password">
     <label class="f">Доступ</label><select id="ua">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${(u?.access||'worker')===k?'selected':''}>${v}</option>`).join('')}</select>
+    <label class="f">Основная должность</label><select id="ur"><option value="">—</option>${roles.map(r=>`<option value="${r.id}" ${u?.role_id==r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select>
+    <label class="f">Личный оклад в месяц, ֏</label><input id="us" type="number" inputmode="numeric" value="${u&&+u.salary?+u.salary:''}">
+    <label class="chk"><input type="checkbox" id="ut" ${!u||u.taxi_ok?'checked':''}> Положено такси</label>
     <label class="chk"><input type="checkbox" id="uac" ${!u||u.active?'checked':''}> Активен (может входить)</label>
     <div id="ue"></div><button class="pri wide" id="usv" style="margin-top:12px">Сохранить</button>`);
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
   el.querySelector('#usv').onclick=async()=>{try{await rpc('pr_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,
-      p_name:el.querySelector('#un').value,p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null});
+      p_name:el.querySelector('#un').value,p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null,
+      p_role:el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_salary:+el.querySelector('#us').value||0,p_taxi:el.querySelector('#ut').checked});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
