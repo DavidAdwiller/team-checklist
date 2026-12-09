@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '16'; // при каждом обновлении менять вместе с version.json
+const APP_V = '17'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -225,15 +225,6 @@ function modelIcon(m, c) {
 
 function modelRow(md, c) {
   const m = S.models[md.id], dis = closed() ? 'disabled' : '';
-  if (c.count_only) {
-    const q = md.lines.find(l => l.result === 'qty');
-    return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
-      <div class="cnt mut">По учёту: ${md.booked.length}${q ? ' · факт: <span class="' + (q.qty >= md.booked.length ? 'ok' : 'bad') + '">' + q.qty + '</span>' : ''}</div>
-      <div class="qty"><button class="sm" data-q="${m.id}" data-d="-1" ${dis}>−</button>
-        <input type="number" min="0" inputmode="numeric" data-qi="${m.id}" value="${q ? q.qty : ''}" placeholder="факт" ${dis}>
-        <button class="sm" data-q="${m.id}" data-d="1" ${dis}>+</button>
-        ${md.booked.length && !q ? '<button class="sm" data-qall="' + m.id + '" data-n="' + md.booked.length + '" ' + dis + '>всё на месте</button>' : ''}</div></div></div>`;
-  }
   const scanned = new Set(md.lines.filter(l => l.inv && l.result !== 'missing').map(l => l.inv));
   const nolabel = md.lines.filter(l => l.result === 'nolabel');
   const nl = nolabel.reduce((s, l) => s + l.qty, 0);
@@ -250,6 +241,18 @@ function modelRow(md, c) {
     + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv"' + tap(l) + ' title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
         + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + edit + '</span>').join('')
     + nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('');
+  if (c.count_only) {
+    const q = md.lines.find(l => l.result === 'qty');
+    // штрихкоды тоже можно сканировать: факт = максимум из введённого количества и отсканированных
+    const scn = md.lines.filter(l => l.inv && l.result !== 'missing').length, fact = Math.max(q ? q.qty : 0, scn);
+    return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
+      <div class="cnt mut">По учёту: ${md.booked.length}${q || scn ? ' · факт: <span class="' + (fact >= md.booked.length ? 'ok' : 'bad') + '">' + fact + '</span>' : ''}${scn ? ' · отсканировано: ' + scn : ''}</div>
+      ${chips ? '<div class="chips">' + chips + '</div>' : ''}
+      <div class="qty"><button class="sm" data-q="${m.id}" data-d="-1" ${dis}>−</button>
+        <input type="number" min="0" inputmode="numeric" data-qi="${m.id}" value="${q ? q.qty : ''}" placeholder="факт" ${dis}>
+        <button class="sm" data-q="${m.id}" data-d="1" ${dis}>+</button>
+        ${md.booked.length && !q ? '<button class="sm" data-qall="' + m.id + '" data-n="' + md.booked.length + '" ' + dis + '>всё на месте</button>' : ''}</div></div></div>`;
+  }
   const cls = found >= md.booked.length ? 'ok' : 'bad';
   return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
     <div class="cnt mut">По учёту: ${md.booked.length} · найдено: <span class="${md.booked.length || found ? cls : ''}">${found}</span></div>
