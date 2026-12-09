@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '19'; // при каждом обновлении менять вместе с version.json
+const APP_V = '20'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -344,19 +344,39 @@ function onPicked(catId, res) {
   if (!list.includes(res.model)) list.push(res.model);
   closeModal(); renderPoint();
   const el = $('#cat-' + catId); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  // сразу предлагаем привязать наклейку к выбранной модели
-  const m = S.models[res.model];
-  const sh = modal(`<h3>${esc(m.name)}</h3><div class="sm mut">Модель добавлена на точку.</div>
-    <button class="pri" id="op_s" style="width:100%;margin-top:12px">📷 Сканировать наклейку</button>
-    <div class="sm mut" style="margin:4px 0 10px">Наклейка привяжется к этой вещи.</div>
-    <button id="op_n" style="width:100%">${c.count_only ? 'Без наклейки — укажу количество' : 'Без наклейки'}</button>
-    <div class="center" style="margin-top:8px"><button class="ghost" id="op_x">Закрыть</button></div>`);
-  $('#op_x', sh).onclick = closeModal;
-  $('#op_s', sh).onclick = () => { closeModal(); scanForModel(res.model); };
-  $('#op_n', sh).onclick = async () => { closeModal();
+  modelCardsModal(res.model);
+}
+
+// карточки этой модели в базе (на любой точке): выбрать конкретную и отметить здесь / привязать наклейку
+async function modelCards(mid) {
+  const d = await rpc('fa_search', Object.assign(cred(), { p_point: S.cur.code, p_q: S.models[mid].name }));
+  const done = new Set(S.cur.lines.filter(l => l.inv && l.result !== 'missing').map(l => l.inv));
+  return (d.rows || []).filter(x => x.model === mid && !done.has(x.inv));
+}
+function modelCardsModal(mid) {
+  const m = S.models[mid], c = S.catById[m.cat];
+  const sh = modal(`<h3>${esc(m.name)}</h3>
+    <div class="sm mut">Какая это карточка из учёта? Если она числится на другой точке — отметится перемещение.</div>
+    <div class="list" id="mc_l" style="margin-top:8px"><div class="sm mut" style="padding:8px">Загрузка…</div></div>
+    <div class="card" style="margin-top:10px"><div class="sm mut">Карточки нет в учёте?</div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="sm" id="mc_new">📷 Новая вещь с наклейкой</button>
+      <button class="sm" id="mc_nl">${c.count_only ? 'Укажу количество' : 'Без наклейки'}</button></div></div>
+    <div class="center" style="margin-top:8px"><button class="ghost" id="mc_x">Закрыть</button></div>`);
+  $('#mc_x', sh).onclick = closeModal;
+  $('#mc_new', sh).onclick = () => { closeModal(); scanForModel(mid, true); };
+  $('#mc_nl', sh).onclick = async () => { closeModal();
     if (c.count_only) { toast('Укажите количество'); return; }
-    await act(() => rpc('fa_add', Object.assign(cred(), { p_point: S.cur.code, p_kind: 'nolabel', p_category: null, p_model: res.model,
+    await act(() => rpc('fa_add', Object.assign(cred(), { p_point: S.cur.code, p_kind: 'nolabel', p_category: null, p_model: mid,
       p_custom: null, p_inv: null, p_qty: 1, p_photo: null, p_note: null })), 'Отмечено без наклейки'); };
+  modelCards(mid).then(rows => {
+    const l = $('#mc_l', sh); if (!l) return;
+    l.innerHTML = rows.length ? rows.map(x => `<div class="it" style="flex-wrap:wrap"><div style="flex:1;min-width:140px"><b>${esc(x.inv)}</b>${x.label ? ' · 🏷' + esc(x.label) : ''}
+        <div class="sm mut">${x.here ? 'на этой точке' : 'числится: ' + esc(x.point)}</div></div>
+        ${x.label ? '' : '<button class="sm pri" data-cl="' + esc(x.inv) + '">📷 наклейка</button>'}<button class="sm" data-cm="${esc(x.inv)}">✓ отметить</button></div>`).join('')
+      : '<div class="sm mut" style="padding:8px">В учёте свободных карточек этой модели нет</div>';
+    l.querySelectorAll('[data-cl]').forEach(bt => bt.onclick = () => { closeModal(); bindScan(bt.dataset.cl); });
+    l.querySelectorAll('[data-cm]').forEach(bt => bt.onclick = () => { closeModal(); doScan(bt.dataset.cm); });
+  }).catch(e => toast(e.message, 'bad'));
 }
 
 // ---------- выбор модели ----------
@@ -694,7 +714,7 @@ function stopScanner() {
 }
 
 // скан наклейки прямо у модели: новая наклейка → к карточке этой модели без наклейки или как новая вещь (излишек)
-function scanForModel(mid) {
+function scanForModel(mid, forceNew) {
   const m = S.models[mid]; let busy = false;
   openScanner(async code => {
     if (busy) return;
@@ -708,8 +728,7 @@ function scanForModel(mid) {
         else if (r.status === 'moved') toast('→ ' + r.inv + ' числится: ' + (r.from || '') + '. Перемещение', 'mv');
         await reload(); return; }
       stopScanner(); closeModal();
-      const done = new Set(S.cur.lines.filter(l => l.inv).map(l => l.inv));
-      const free = S.cur.booked.filter(b => b[1] === mid && !b[2] && !done.has(b[0])).map(b => b[0]);
+      const free = forceNew ? [] : (await modelCards(mid)).filter(x => !x.label);
       const addNew = async () => {
         try { await rpc('fa_add', Object.assign(cred(), { p_point: S.cur.code, p_kind: 'unknown', p_category: m.cat, p_model: mid,
             p_custom: null, p_inv: code, p_qty: 1, p_photo: null, p_note: 'новая вещь, нет в реестре' }));
@@ -717,14 +736,15 @@ function scanForModel(mid) {
         } catch (e) { toast(e.message, 'bad'); } };
       if (!free.length) { await addNew(); return; }
       const sh = modal(`<h3>Наклейка 🏷 ${esc(code)}</h3><div class="sm">${esc(m.name)}</div>
-        <div class="sm mut" style="margin:8px 0 4px">Это вещь из учёта? Выберите номер:</div>
-        <div class="list">${free.map(i => '<div class="it" data-fi="' + esc(i) + '"><b>' + esc(i) + '</b></div>').join('')}</div>
+        <div class="sm mut" style="margin:8px 0 4px">Это вещь из учёта? Выберите карточку:</div>
+        <div class="list">${free.map(x => '<div class="it" data-fi="' + esc(x.inv) + '"><b>' + esc(x.inv) + '</b><div class="sm mut">' + (x.here ? 'на этой точке' : 'числится: ' + esc(x.point)) + '</div></div>').join('')}</div>
         <button id="fn" style="width:100%;margin-top:12px">Нет, это новая вещь (нет в учёте)</button>
         <div class="center" style="margin-top:8px"><button class="ghost" id="fx">Отмена</button></div>`);
       $('#fx', sh).onclick = closeModal; $('#fn', sh).onclick = addNew;
       sh.querySelectorAll('[data-fi]').forEach(el => el.onclick = async () => {
-        try { await rpc('fa_bind', Object.assign(cred(), { p_point: S.cur.code, p_label: code, p_inv: el.dataset.fi }));
-          if (LABEL_SET) LABEL_SET.add(code); closeModal(); toast('🏷 ' + code + ' → ' + el.dataset.fi + ' ✓', 'ok'); await reload();
+        try { const rb = await rpc('fa_bind', Object.assign(cred(), { p_point: S.cur.code, p_label: code, p_inv: el.dataset.fi }));
+          if (LABEL_SET) LABEL_SET.add(code); closeModal();
+          toast('🏷 ' + code + ' → ' + el.dataset.fi + (rb.status === 'moved' ? ', числится: ' + (rb.from || '') + '. Перемещение' : ' ✓'), rb.status === 'moved' ? 'mv' : 'ok'); await reload();
         } catch (e) { toast(e.message, 'bad'); } });
     } catch (e) { busy = false; toast(e.message, 'bad'); }
   }, 'Наклейка · ' + m.name);
