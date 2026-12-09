@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '21'; // при каждом обновлении менять вместе с version.json
+const APP_V = '22'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -262,7 +262,7 @@ function modelRow(md, c) {
       return '<span class="chip"' + (closed() ? '' : ' data-absent="' + esc(inv) + '" style="cursor:pointer"') + '>' + esc(inv) + lb(inv) + '</span>'; }).join('')
     + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv"' + tap(l) + ' title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
         + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + edit + '</span>').join('')
-    + nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('');
+    + (c.count_only ? nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('') : '');
   if (c.count_only) {
     const q = md.lines.find(l => l.result === 'qty');
     // штрихкоды тоже можно сканировать: факт = максимум из введённого количества и отсканированных
@@ -280,7 +280,11 @@ function modelRow(md, c) {
   return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
     ${cmtHtml(m.id)}<div class="cnt mut">По учёту: ${md.booked.length} · найдено: <span class="${md.booked.length || found ? cls : ''}">${found}</span></div>
     <div class="chips">${chips}</div>
-    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="${m.id}" ${dis}>📷 скан наклейки</button><button class="sm" data-nl="${m.id}" ${dis}>+ без наклейки</button>${cmtBtn(m.id)}</div></div></div>`;
+    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="${m.id}" ${dis}>📷 скан наклейки</button>${cmtBtn(m.id)}</div>
+    <div class="qty" style="margin-top:6px"><span class="sm mut" style="align-self:center;min-width:92px">без наклейки:</span>
+      <button class="sm" data-nlm="${m.id}" ${dis || (nl ? '' : 'disabled')}>−</button>
+      <span style="align-self:center;min-width:28px;text-align:center;font-weight:600">${nl}</span>
+      <button class="sm" data-nl="${m.id}" ${dis}>+</button></div></div></div>`;
 }
 
 function catCard(catId) {
@@ -334,9 +338,13 @@ function bindPoint() {
     await act(() => rpc('fa_delete_line', Object.assign(cred(), { p_point: S.cur.code, p_line: +b.dataset.del })));
   });
   app.querySelectorAll('[data-nl]').forEach(b => b.onclick = () => act(() => rpc('fa_add', Object.assign(cred(), {
-    p_point: S.cur.code, p_kind: 'nolabel', p_category: null, p_model: +b.dataset.nl, p_custom: null, p_inv: null, p_qty: 1, p_photo: null, p_note: null })), 'Отмечено без наклейки'));
+    p_point: S.cur.code, p_kind: 'nolabel', p_category: null, p_model: +b.dataset.nl, p_custom: null, p_inv: null, p_qty: 1, p_photo: null, p_note: null })), '+1 без наклейки'));
   app.querySelectorAll('[data-cmt]').forEach(b => b.onclick = () => editComment(+b.dataset.cmt));
   app.querySelectorAll('[data-scanm]').forEach(b => b.onclick = () => scanForModel(+b.dataset.scanm));
+  app.querySelectorAll('[data-nlm]').forEach(b => b.onclick = async () => {
+    const l = [...S.cur.lines].reverse().find(x => x.result === 'nolabel' && x.model === +b.dataset.nlm); if (!l) return;
+    await act(() => rpc('fa_delete_line', Object.assign(cred(), { p_point: S.cur.code, p_line: l.id })), 'Убрано');
+  });
   app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     const inp = app.querySelector('[data-qi="' + b.dataset.q + '"]'); const v = Math.max(0, (parseInt(inp.value, 10) || 0) + (+b.dataset.d));
     setQty(+b.dataset.q, v);
