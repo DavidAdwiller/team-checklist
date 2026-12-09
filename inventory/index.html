@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '23'; // при каждом обновлении менять вместе с version.json
+const APP_V = '24'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -216,7 +216,7 @@ function showModel(mid) {
 }
 // выбор категории с поиском
 function pickCategory(cb, title) {
-  const sh = modal(`<h3>${esc(title || 'Категория')}</h3><input id="cq" placeholder="Поиск категории…" autocomplete="off">
+  const sh = modal(`<button class="ghost sm" id="cbk" style="margin-bottom:6px;padding-left:0">← Назад</button><h3>${esc(title || 'Категория')}</h3><input id="cq" placeholder="Поиск категории…" autocomplete="off">
     <div class="list" id="cl" style="margin-top:8px"></div>
     <div class="center" style="margin-top:10px"><button class="ghost" id="cx">Отмена</button></div>`);
   const draw = q => {
@@ -225,7 +225,7 @@ function pickCategory(cb, title) {
       || '<div class="mut sm" style="padding:10px">Ничего не найдено</div>';
     sh.querySelectorAll('[data-c]').forEach(el => el.onclick = () => cb(+el.dataset.c));
   };
-  draw(''); $('#cq', sh).oninput = e => draw(e.target.value.trim()); $('#cx', sh).onclick = closeModal;
+  draw(''); $('#cq', sh).oninput = e => draw(e.target.value.trim()); $('#cx', sh).onclick = closeModal; $('#cbk', sh).onclick = closeModal;
 }
 // категория → модель, с кнопкой «Назад» к категориям
 function addFlow() {
@@ -434,7 +434,7 @@ async function modelCards(mid) {
 }
 function modelCardsModal(mid) {
   const m = S.models[mid], c = S.catById[m.cat];
-  const sh = modal(`<h3>${esc(m.name)}</h3>
+  const sh = modal(`<button class="ghost sm" id="mc_bk" style="margin-bottom:6px;padding-left:0">← Назад</button><h3>${esc(m.name)}</h3>
     <div class="sm mut">Какая это карточка из учёта? Если она числится на другой точке — отметится перемещение.</div>
     <div class="list" id="mc_l" style="margin-top:8px"><div class="sm mut" style="padding:8px">Загрузка…</div></div>
     <div class="card" style="margin-top:10px"><div class="sm mut">Карточки нет в учёте?</div>
@@ -442,6 +442,7 @@ function modelCardsModal(mid) {
       <button class="sm" id="mc_nl">${c.count_only ? 'Укажу количество' : 'Без наклейки'}</button></div></div>
     <div class="center" style="margin-top:8px"><button class="ghost" id="mc_x">Закрыть</button></div>`);
   $('#mc_x', sh).onclick = closeModal;
+  $('#mc_bk', sh).onclick = () => pickModel(m.cat, onPicked, null, addFlow);
   $('#mc_new', sh).onclick = () => { closeModal(); scanForModel(mid, true); };
   $('#mc_nl', sh).onclick = async () => { closeModal();
     if (c.count_only) { toast('Укажите количество'); return; }
@@ -464,7 +465,7 @@ function pickModel(catId, cb, title, onBack) {
   const here = new Set(S.cur.booked.map(b => b[1]));
   const all = Object.values(S.models).filter(m => m.cat === catId)
     .sort((a, b) => (here.has(b.id) - here.has(a.id)) || a.name.localeCompare(b.name));
-  const sh = modal(`${onBack ? '<button class="ghost sm" id="mbk" style="margin-bottom:6px">← Назад к категориям</button>' : ''}<h3>${esc(title || c.name)}</h3><input id="ms" placeholder="Поиск модели…" autocomplete="off">
+  const sh = modal(`<button class="ghost sm" id="mbk" style="margin-bottom:6px;padding-left:0">← ${onBack ? 'Назад к категориям' : 'Назад'}</button><h3>${esc(title || c.name)}</h3><input id="ms" placeholder="Поиск модели…" autocomplete="off">
     <div class="list" id="ml" style="margin-top:8px"></div>
     <div class="card" style="margin-top:12px"><div class="sm mut">Нет в списке?</div>
       <div style="display:flex;gap:8px;margin-top:6px"><input id="mc" placeholder="Название, как на вещи"><button id="mcb">Добавить</button></div></div>
@@ -481,7 +482,7 @@ function pickModel(catId, cb, title, onBack) {
   $('#ms', sh).oninput = e => draw(e.target.value.trim());
   $('#mcb', sh).onclick = () => { const v = $('#mc', sh).value.trim(); if (v) cb(catId, { custom: v }); };
   $('#mx', sh).onclick = closeModal;
-  const bk = $('#mbk', sh); if (bk) bk.onclick = onBack;
+  $('#mbk', sh).onclick = onBack || closeModal;
   setTimeout(() => $('#ms', sh).focus(), 50);
 }
 
