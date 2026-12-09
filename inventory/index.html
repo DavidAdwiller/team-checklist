@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '22'; // при каждом обновлении менять вместе с version.json
+const APP_V = '23'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -197,8 +197,40 @@ async function openPoint(code, keepScroll) {
     labelOf: new Map(d.booked.filter(b => b[2]).map(b => [b[0], b[2]]).concat(d.lines.filter(l => l.inv && l.label).map(l => [l.inv, l.label]))) };
   S.view = 'point'; renderPoint();
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
+  if (S.focus) { const f = S.focus; S.focus = null; focusModel(f); }
 }
 const reload = () => openPoint(S.cur.code, true);
+// прокрутить к модели и подсветить её
+function focusModel(mid) {
+  const el = $('#mrow-' + mid); if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.style.transition = 'background .3s'; el.style.background = '#fff3b0'; el.style.borderRadius = '10px';
+  setTimeout(() => { el.style.background = ''; }, 2200);
+}
+// показать модель на странице: раскрыть её категорию, если свёрнута
+function showModel(mid) {
+  const m = S.models[mid]; if (!m) return;
+  if (!$('#mrow-' + mid)) { if (!S.extraCats.includes(m.cat)) S.extraCats.push(m.cat);
+    const l = S.extraModels[m.cat] || (S.extraModels[m.cat] = []); if (!l.includes(mid)) l.push(mid); renderPoint(); }
+  focusModel(mid);
+}
+// выбор категории с поиском
+function pickCategory(cb, title) {
+  const sh = modal(`<h3>${esc(title || 'Категория')}</h3><input id="cq" placeholder="Поиск категории…" autocomplete="off">
+    <div class="list" id="cl" style="margin-top:8px"></div>
+    <div class="center" style="margin-top:10px"><button class="ghost" id="cx">Отмена</button></div>`);
+  const draw = q => {
+    const f = S.cats.filter(c => !q || c.name.toLowerCase().includes(q.toLowerCase()));
+    $('#cl', sh).innerHTML = f.map(c => '<div class="it" data-c="' + c.id + '">' + faIcon(c.icon, 24) + '<div>' + esc(c.name) + '</div></div>').join('')
+      || '<div class="mut sm" style="padding:10px">Ничего не найдено</div>';
+    sh.querySelectorAll('[data-c]').forEach(el => el.onclick = () => cb(+el.dataset.c));
+  };
+  draw(''); $('#cq', sh).oninput = e => draw(e.target.value.trim()); $('#cx', sh).onclick = closeModal;
+}
+// категория → модель, с кнопкой «Назад» к категориям
+function addFlow() {
+  pickCategory(cid => pickModel(cid, onPicked, null, addFlow), 'Что нашли? Выберите категорию');
+}
 const closed = () => S.cur && S.cur.status === 'closed';
 
 function catData(catId) {
@@ -267,7 +299,7 @@ function modelRow(md, c) {
     const q = md.lines.find(l => l.result === 'qty');
     // штрихкоды тоже можно сканировать: факт = максимум из введённого количества и отсканированных
     const scn = md.lines.filter(l => l.inv && l.result !== 'missing').length, fact = Math.max(q ? q.qty : 0, scn);
-    return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>${cmtHtml(m.id)}
+    return `<div class="mrow" id="mrow-${m.id}">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>${cmtHtml(m.id)}
       <div class="cnt mut">По учёту: ${md.booked.length}${q || scn ? ' · факт: <span class="' + (fact >= md.booked.length ? 'ok' : 'bad') + '">' + fact + '</span>' : ''}${scn ? ' · отсканировано: ' + scn : ''}</div>
       ${chips ? '<div class="chips">' + chips + '</div>' : ''}
       <div class="qty"><button class="sm" data-q="${m.id}" data-d="-1" ${dis}>−</button>
@@ -277,7 +309,7 @@ function modelRow(md, c) {
       ${closed() ? '' : '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="' + m.id + '">📷 скан наклейки</button>' + cmtBtn(m.id) + '</div>'}</div></div>`;
   }
   const cls = found >= md.booked.length ? 'ok' : 'bad';
-  return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
+  return `<div class="mrow" id="mrow-${m.id}">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
     ${cmtHtml(m.id)}<div class="cnt mut">По учёту: ${md.booked.length} · найдено: <span class="${md.booked.length || found ? cls : ''}">${found}</span></div>
     <div class="chips">${chips}</div>
     <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="${m.id}" ${dis}>📷 скан наклейки</button>${cmtBtn(m.id)}</div>
@@ -311,6 +343,7 @@ function renderPoint() {
   <div class="wrap">
     ${closed() ? '<div class="banner">Опись по точке закрыта. Изменения не принимаются' + (isAdmin() ? ' — можно открыть заново в «Итогах».' : '.') + '</div>' : ''}
     <div class="sm mut" style="margin:4px">по учёту ${P.booked.length} позиций</div>
+    <div class="card" style="padding:8px"><input id="psearch" placeholder="🔍 Поиск на точке: название, инв. номер, наклейка" autocomplete="off"><div class="list" id="psres"></div></div>
     ${S.cur.comments.has(0) || !closed() ? '<div class="card">' + (cmtHtml(0) || '<button class="sm ghost" data-cmt="0">💬 комментарий ко всей точке</button>') + '</div>' : ''}
     <div class="h2">Типовой набор</div>
     ${kit.map(c => catCard(c.id)).join('')}
@@ -319,7 +352,7 @@ function renderPoint() {
     ${other.length ? '<div class="h2">Другое на точке</div>' : ''}
     ${other.map(c => catCard(c.id)).join('')}
     ${closed() ? '' : `<div class="card"><label class="sm mut">Добавить категорию</label>
-      <select id="addcat" style="margin-top:4px"><option value="">Выберите категорию…</option>${rest.map(c => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('')}</select></div>`}
+      <button id="addcat" style="margin-top:6px;width:100%">+ Нашли вещь — выбрать категорию и модель</button></div>`}
   </div>
   ${closed() ? '' : `<div class="scanbar"><div class="row"><button class="pri" id="cam">📷 Скан</button>
      <input id="inv" placeholder="или введите номер" autocomplete="off"><button id="invb">OK</button></div></div>`}`;
@@ -353,7 +386,21 @@ function bindPoint() {
   app.querySelectorAll('[data-qi]').forEach(inp => inp.onchange = () => setQty(+inp.dataset.qi, inp.value === '' ? null : Math.max(0, parseInt(inp.value, 10) || 0)));
   app.querySelectorAll('[data-addm]').forEach(b => b.onclick = () => pickModel(+b.dataset.addm, onPicked));
   app.querySelectorAll('[data-openc]').forEach(b => b.onclick = () => { const id = +b.dataset.openc; S.extraCats.push(id); renderPoint(); const el = $('#cat-' + id); if (el) el.scrollIntoView({ behavior: 'smooth' }); });
-  const ac = $('#addcat'); if (ac) ac.onchange = () => { if (ac.value) { S.extraCats.push(+ac.value); const id = +ac.value; renderPoint(); const el = $('#cat-' + id); if (el) el.scrollIntoView({ behavior: 'smooth' }); } };
+  const ac = $('#addcat'); if (ac) ac.onclick = addFlow;
+  const ps = $('#psearch'), pr = $('#psres');
+  if (ps) ps.oninput = () => {
+    const q = ps.value.trim().toLowerCase(); if (q.length < 2) { pr.innerHTML = ''; return; }
+    const ids = new Set(S.cur.booked.map(b => b[1]).concat(S.cur.lines.map(l => l.model).filter(Boolean)));
+    Object.values(S.extraModels).forEach(a => a.forEach(i => ids.add(i)));
+    const hit = new Map();
+    S.cur.booked.forEach(([inv, mid, lab]) => { if (inv.toLowerCase().includes(q) || (lab || '').includes(q)) hit.set(mid, inv + (lab ? ' · 🏷' + lab : '')); });
+    S.cur.lines.forEach(l => { if (l.model && l.inv && l.inv.toLowerCase().includes(q)) hit.set(l.model, l.inv); });
+    ids.forEach(i => { const m = S.models[i]; if (m && m.name.toLowerCase().includes(q) && !hit.has(i)) hit.set(i, ''); });
+    pr.innerHTML = [...hit].slice(0, 30).map(([i, sub]) => { const m = S.models[i], c = S.catById[m.cat];
+      return '<div class="it" data-go="' + i + '">' + faIcon(c.icon, 22) + '<div style="flex:1">' + esc(m.name) + '<div class="sm mut">' + esc(c.name) + (sub ? ' · ' + esc(sub) : '') + '</div></div></div>'; }).join('')
+      || '<div class="sm mut" style="padding:8px">На точке не найдено. Если вещь есть — «+ Нашли вещь» внизу.</div>';
+    pr.querySelectorAll('[data-go]').forEach(el => el.onclick = () => { pr.innerHTML = ''; ps.value = ''; showModel(+el.dataset.go); });
+  };
   const cam = $('#cam'); if (cam) cam.onclick = openScanner;
   const inv = $('#inv'); if (inv) {
     const go = () => { const v = inv.value.trim(); if (v) { inv.value = ''; doScan(v); } };
@@ -375,7 +422,7 @@ function onPicked(catId, res) {
   const list = S.extraModels[catId] || (S.extraModels[catId] = []);
   if (!list.includes(res.model)) list.push(res.model);
   closeModal(); renderPoint();
-  const el = $('#cat-' + catId); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  focusModel(res.model);
   modelCardsModal(res.model);
 }
 
@@ -406,18 +453,18 @@ function modelCardsModal(mid) {
         <div class="sm mut">${x.here ? 'на этой точке' : 'числится: ' + esc(x.point)}</div></div>
         ${x.label ? '' : '<button class="sm pri" data-cl="' + esc(x.inv) + '">📷 наклейка</button>'}<button class="sm" data-cm="${esc(x.inv)}">✓ отметить</button></div>`).join('')
       : '<div class="sm mut" style="padding:8px">В учёте свободных карточек этой модели нет</div>';
-    l.querySelectorAll('[data-cl]').forEach(bt => bt.onclick = () => { closeModal(); bindScan(bt.dataset.cl); });
-    l.querySelectorAll('[data-cm]').forEach(bt => bt.onclick = () => { closeModal(); doScan(bt.dataset.cm); });
+    l.querySelectorAll('[data-cl]').forEach(bt => bt.onclick = () => { closeModal(); S.focus = mid; bindScan(bt.dataset.cl); });
+    l.querySelectorAll('[data-cm]').forEach(bt => bt.onclick = () => { closeModal(); S.focus = mid; doScan(bt.dataset.cm); });
   }).catch(e => toast(e.message, 'bad'));
 }
 
 // ---------- выбор модели ----------
-function pickModel(catId, cb, title) {
+function pickModel(catId, cb, title, onBack) {
   const c = S.catById[catId];
   const here = new Set(S.cur.booked.map(b => b[1]));
   const all = Object.values(S.models).filter(m => m.cat === catId)
     .sort((a, b) => (here.has(b.id) - here.has(a.id)) || a.name.localeCompare(b.name));
-  const sh = modal(`<h3>${esc(title || c.name)}</h3><input id="ms" placeholder="Поиск модели…" autocomplete="off">
+  const sh = modal(`${onBack ? '<button class="ghost sm" id="mbk" style="margin-bottom:6px">← Назад к категориям</button>' : ''}<h3>${esc(title || c.name)}</h3><input id="ms" placeholder="Поиск модели…" autocomplete="off">
     <div class="list" id="ml" style="margin-top:8px"></div>
     <div class="card" style="margin-top:12px"><div class="sm mut">Нет в списке?</div>
       <div style="display:flex;gap:8px;margin-top:6px"><input id="mc" placeholder="Название, как на вещи"><button id="mcb">Добавить</button></div></div>
@@ -434,6 +481,8 @@ function pickModel(catId, cb, title) {
   $('#ms', sh).oninput = e => draw(e.target.value.trim());
   $('#mcb', sh).onclick = () => { const v = $('#mc', sh).value.trim(); if (v) cb(catId, { custom: v }); };
   $('#mx', sh).onclick = closeModal;
+  const bk = $('#mbk', sh); if (bk) bk.onclick = onBack;
+  setTimeout(() => $('#ms', sh).focus(), 50);
 }
 
 // форма для вещи без карточки/без модели в справочнике
@@ -471,7 +520,8 @@ async function doScan(code) {
     else if (r.status === 'unknown') { stopScanner(); unknownFlow(r.inv); return; }
     else if (r.status === 'choose') { stopScanner(); chooseInv(r); return; }
     else if (r.status === 'bind') { stopScanner(); bindFlow(r.label); return; }
-    if (r.status !== 'already') await reload();
+    if (r.model) S.focus = r.model;
+    if (r.status !== 'already') await reload(); else if (r.model) { S.focus = null; showModel(r.model); }
   } catch (e) { toast(e.message, 'bad'); }
 }
 
@@ -589,22 +639,17 @@ function chooseInv(r) {
 }
 
 function unknownFlow(inv) {
-  const sh = modal(`<h3>Номер ${esc(inv)} не найден в реестре</h3>
-    <div class="sm mut">Выберите, что это за вещь — она попадёт в излишки.</div>
-    <div class="list" style="margin-top:8px">${S.cats.map(c => '<div class="it" data-c="' + c.id + '">' + faIcon(c.icon, 24) + '<div>' + esc(c.name) + '</div></div>').join('')}</div>
-    <div class="center" style="margin-top:10px"><button class="ghost" id="ux">Отмена</button></div>`);
-  $('#ux', sh).onclick = closeModal;
-  sh.querySelectorAll('[data-c]').forEach(el => el.onclick = () => {
-    const cid = +el.dataset.c;
+  const step = () => pickCategory(cid => {
     pickModel(cid, async (catId, res) => {
       if (res.custom) { customForm(catId, res.custom, inv); return; }
       try {
         await rpc('fa_add', Object.assign(cred(), { p_point: S.cur.code, p_kind: 'unknown', p_category: catId, p_model: res.model,
           p_custom: null, p_inv: inv, p_qty: 1, p_photo: null, p_note: null }));
-        closeModal(); toast('Добавлено как излишек', 'mv'); await reload();
+        closeModal(); toast('Добавлено как излишек', 'mv'); S.focus = res.model; await reload();
       } catch (e) { toast(e.message, 'bad'); }
-    }, 'Номер ' + inv + ': какая модель?');
-  });
+    }, 'Номер ' + inv + ': какая модель?', step);
+  }, 'Номер ' + inv + ' не найден в реестре — что это?');
+  step();
 }
 
 // Сканер: читает напечатанный номер (OCR, цифры) и сверяет с реестром.
@@ -747,7 +792,7 @@ function stopScanner() {
 
 // скан наклейки прямо у модели: новая наклейка → к карточке этой модели без наклейки или как новая вещь (излишек)
 function scanForModel(mid, forceNew) {
-  const m = S.models[mid]; let busy = false;
+  const m = S.models[mid]; let busy = false; S.focus = mid;
   openScanner(async code => {
     if (busy) return;
     if (!isLabel(code)) { stopScanner(); closeModal(); doScan(code); return; }
