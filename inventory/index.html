@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '17'; // при каждом обновлении менять вместе с version.json
+const APP_V = '18'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -251,13 +251,14 @@ function modelRow(md, c) {
       <div class="qty"><button class="sm" data-q="${m.id}" data-d="-1" ${dis}>−</button>
         <input type="number" min="0" inputmode="numeric" data-qi="${m.id}" value="${q ? q.qty : ''}" placeholder="факт" ${dis}>
         <button class="sm" data-q="${m.id}" data-d="1" ${dis}>+</button>
-        ${md.booked.length && !q ? '<button class="sm" data-qall="' + m.id + '" data-n="' + md.booked.length + '" ' + dis + '>всё на месте</button>' : ''}</div></div></div>`;
+        ${md.booked.length && !q ? '<button class="sm" data-qall="' + m.id + '" data-n="' + md.booked.length + '" ' + dis + '>всё на месте</button>' : ''}</div>
+      ${closed() ? '' : '<div style="margin-top:6px"><button class="sm" data-scanm="' + m.id + '">📷 скан наклейки</button></div>'}</div></div>`;
   }
   const cls = found >= md.booked.length ? 'ok' : 'bad';
   return `<div class="mrow">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
     <div class="cnt mut">По учёту: ${md.booked.length} · найдено: <span class="${md.booked.length || found ? cls : ''}">${found}</span></div>
     <div class="chips">${chips}</div>
-    <div style="margin-top:6px"><button class="sm" data-nl="${m.id}" ${dis}>+ без наклейки</button></div></div></div>`;
+    <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="${m.id}" ${dis}>📷 скан наклейки</button><button class="sm" data-nl="${m.id}" ${dis}>+ без наклейки</button></div></div></div>`;
 }
 
 function catCard(catId) {
@@ -311,6 +312,7 @@ function bindPoint() {
   });
   app.querySelectorAll('[data-nl]').forEach(b => b.onclick = () => act(() => rpc('fa_add', Object.assign(cred(), {
     p_point: S.cur.code, p_kind: 'nolabel', p_category: null, p_model: +b.dataset.nl, p_custom: null, p_inv: null, p_qty: 1, p_photo: null, p_note: null })), 'Отмечено без наклейки'));
+  app.querySelectorAll('[data-scanm]').forEach(b => b.onclick = () => scanForModel(+b.dataset.scanm));
   app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     const inp = app.querySelector('[data-qi="' + b.dataset.q + '"]'); const v = Math.max(0, (parseInt(inp.value, 10) || 0) + (+b.dataset.d));
     setQty(+b.dataset.q, v);
@@ -677,6 +679,43 @@ async function openScanner(handler, title) {
 function stopScanner() {
   if (scanner) { const s = scanner; scanner = null; s.stop = true; try { s.stream.getTracks().forEach(t => t.stop()); } catch (e) {} }
   scanBusy = false; scanHandler = null;
+}
+
+// скан наклейки прямо у модели: новая наклейка → к карточке этой модели без наклейки или как новая вещь (излишек)
+function scanForModel(mid) {
+  const m = S.models[mid]; let busy = false;
+  openScanner(async code => {
+    if (busy) return;
+    if (!isLabel(code)) { stopScanner(); closeModal(); doScan(code); return; }
+    busy = true;
+    try {
+      const r = await rpc('fa_scan', Object.assign(cred(), { p_point: S.cur.code, p_inv: code }));
+      if (r.status !== 'bind') { busy = false; stopScanner(); closeModal();
+        if (r.status === 'here') toast('✓ ' + r.inv + ' 🏷' + code + ' — уже привязана: ' + ((r.model && S.models[r.model]) ? S.models[r.model].name : ''), 'ok');
+        else if (r.status === 'already') toast('🏷' + code + ' уже отмечена');
+        else if (r.status === 'moved') toast('→ ' + r.inv + ' числится: ' + (r.from || '') + '. Перемещение', 'mv');
+        await reload(); return; }
+      stopScanner(); closeModal();
+      const done = new Set(S.cur.lines.filter(l => l.inv).map(l => l.inv));
+      const free = S.cur.booked.filter(b => b[1] === mid && !b[2] && !done.has(b[0])).map(b => b[0]);
+      const addNew = async () => {
+        try { await rpc('fa_add', Object.assign(cred(), { p_point: S.cur.code, p_kind: 'unknown', p_category: m.cat, p_model: mid,
+            p_custom: null, p_inv: code, p_qty: 1, p_photo: null, p_note: 'новая вещь, нет в реестре' }));
+          if (LABEL_SET) LABEL_SET.add(code); closeModal(); toast('🏷 ' + code + ' — новая вещь: ' + m.name, 'mv'); await reload();
+        } catch (e) { toast(e.message, 'bad'); } };
+      if (!free.length) { await addNew(); return; }
+      const sh = modal(`<h3>Наклейка 🏷 ${esc(code)}</h3><div class="sm">${esc(m.name)}</div>
+        <div class="sm mut" style="margin:8px 0 4px">Это вещь из учёта? Выберите номер:</div>
+        <div class="list">${free.map(i => '<div class="it" data-fi="' + esc(i) + '"><b>' + esc(i) + '</b></div>').join('')}</div>
+        <button id="fn" style="width:100%;margin-top:12px">Нет, это новая вещь (нет в учёте)</button>
+        <div class="center" style="margin-top:8px"><button class="ghost" id="fx">Отмена</button></div>`);
+      $('#fx', sh).onclick = closeModal; $('#fn', sh).onclick = addNew;
+      sh.querySelectorAll('[data-fi]').forEach(el => el.onclick = async () => {
+        try { await rpc('fa_bind', Object.assign(cred(), { p_point: S.cur.code, p_label: code, p_inv: el.dataset.fi }));
+          if (LABEL_SET) LABEL_SET.add(code); closeModal(); toast('🏷 ' + code + ' → ' + el.dataset.fi + ' ✓', 'ok'); await reload();
+        } catch (e) { toast(e.message, 'bad'); } });
+    } catch (e) { busy = false; toast(e.message, 'bad'); }
+  }, 'Наклейка · ' + m.name);
 }
 
 // сканировать новую наклейку и сразу привязать её к выбранной вещи
