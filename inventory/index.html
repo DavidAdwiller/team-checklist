@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '24'; // при каждом обновлении менять вместе с version.json
+const APP_V = '25'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -193,7 +193,7 @@ async function openPoint(code, keepScroll) {
   const d = await rpc('fa_point', Object.assign(cred(), { p_point: code }));
   if (!S.cur || S.cur.code !== code) { S.extraModels = {}; S.extraCats = []; }
   S.cur = { code, point: d.point, status: d.status, booked: d.booked, lines: d.lines,
-    comments: new Map((d.comments || []).map(c => [c[0] || 0, { text: c[1], by: c[2] }])),
+    comments: new Map((d.comments || []).map(c => [c[3] ? 'i:' + c[3] : (c[0] || 0), { text: c[1], by: c[2] }])),
     labelOf: new Map(d.booked.filter(b => b[2]).map(b => [b[0], b[2]]).concat(d.lines.filter(l => l.inv && l.label).map(l => [l.inv, l.label]))) };
   S.view = 'point'; renderPoint();
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
@@ -263,6 +263,22 @@ function cmtHtml(mid) {
     + (k.by ? ' <span class="mut">— ' + esc(k.by) + '</span>' : '') + '</div>' : '';
 }
 const cmtBtn = mid => closed() || S.cur.comments.has(mid || 0) ? '' : '<button class="sm ghost" data-cmt="' + (mid || 0) + '">💬 комментарий</button>';
+// комментарий к конкретному коду (инв. номеру / наклейке)
+function editInvComment(inv) {
+  if (closed()) return;
+  const k = S.cur.comments.get('i:' + inv);
+  const sh = modal(`<h3>Комментарий к ${esc(inv)}</h3>
+    <textarea id="ct" rows="4" maxlength="1000" style="width:100%;margin-top:8px;box-sizing:border-box;font:inherit;padding:8px;border-radius:10px;border:1px solid #ccc">${esc(k ? k.text : '')}</textarea>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="cs" style="flex:1">Сохранить</button>
+    ${k ? '<button id="cd">Удалить</button>' : ''}<button id="cx">Отмена</button></div>`);
+  const save = async t => { try { await rpc('fa_comment', Object.assign(cred(), { p_point: S.cur.code, p_model: null, p_text: t, p_inv: inv }));
+    closeModal(); toast(t ? 'Комментарий сохранён' : 'Комментарий удалён', 'ok'); await reload(); } catch (e) { toast(e.message, 'bad'); } };
+  $('#cx', sh).onclick = closeModal; $('#cs', sh).onclick = () => save($('#ct', sh).value.trim());
+  const cd = $('#cd', sh); if (cd) cd.onclick = () => save('');
+  setTimeout(() => $('#ct', sh).focus(), 50);
+}
+const invCmtBtn = inv => closed() ? '' : '<button id="icmt" style="width:100%;margin-bottom:8px">💬 ' + (S.cur.comments.has('i:' + inv) ? 'Изменить комментарий к коду' : 'Комментарий к этому коду') + '</button>';
+
 function editComment(mid) {
   const k = S.cur.comments.get(mid || 0), m = mid ? S.models[mid] : null;
   if (closed()) return;
@@ -270,7 +286,7 @@ function editComment(mid) {
     <textarea id="ct" rows="4" maxlength="1000" style="width:100%;margin-top:8px;box-sizing:border-box;font:inherit;padding:8px;border-radius:10px;border:1px solid #ccc">${esc(k ? k.text : '')}</textarea>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="cs" style="flex:1">Сохранить</button>
     ${k ? '<button id="cd">Удалить</button>' : ''}<button id="cx">Отмена</button></div>`);
-  const save = async t => { try { await rpc('fa_comment', Object.assign(cred(), { p_point: S.cur.code, p_model: mid || null, p_text: t }));
+  const save = async t => { try { await rpc('fa_comment', Object.assign(cred(), { p_point: S.cur.code, p_model: mid || null, p_text: t, p_inv: null }));
     closeModal(); toast(t ? 'Комментарий сохранён' : 'Комментарий удалён', 'ok'); await reload(); } catch (e) { toast(e.message, 'bad'); } };
   $('#cx', sh).onclick = closeModal; $('#cs', sh).onclick = () => save($('#ct', sh).value.trim());
   const cd = $('#cd', sh); if (cd) cd.onclick = () => save('');
@@ -283,7 +299,7 @@ function modelRow(md, c) {
   const nolabel = md.lines.filter(l => l.result === 'nolabel');
   const nl = nolabel.reduce((s, l) => s + l.qty, 0);
   const found = md.lines.filter(l => l.inv && l.result !== 'missing').length + nl;
-  const lb = inv => S.cur.labelOf.has(inv) ? ' · 🏷' + esc(S.cur.labelOf.get(inv)) : '';
+  const lb = inv => (S.cur.labelOf.has(inv) ? ' · 🏷' + esc(S.cur.labelOf.get(inv)) : '') + (S.cur.comments.has('i:' + inv) ? ' 💬' : '');
   // отмеченные номера кликабельны: меню «снять отметку / отвязать наклейку»
   const lineOf = new Map(md.lines.filter(l => l.inv).map(l => [l.inv, l]));
   const tap = l => closed() ? '' : ' data-mark="' + l.id + '" style="cursor:pointer"';
@@ -295,13 +311,16 @@ function modelRow(md, c) {
     + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv"' + tap(l) + ' title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
         + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + edit + '</span>').join('')
     + (c.count_only ? nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('') : '');
+  const invs = new Set(md.booked.concat(md.lines.filter(l => l.inv).map(l => l.inv)));
+  const icm = [...invs].filter(i => S.cur.comments.has('i:' + i)).map(i => { const k = S.cur.comments.get('i:' + i);
+    return '<div class="sm" data-icmt="' + esc(i) + '" style="margin-top:4px;padding:5px 8px;background:#fff7e0;border-radius:8px;cursor:pointer">💬 <b>' + esc(i) + '</b>: ' + esc(k.text) + (k.by ? ' <span class="mut">— ' + esc(k.by) + '</span>' : '') + '</div>'; }).join('');
   if (c.count_only) {
     const q = md.lines.find(l => l.result === 'qty');
     // штрихкоды тоже можно сканировать: факт = максимум из введённого количества и отсканированных
     const scn = md.lines.filter(l => l.inv && l.result !== 'missing').length, fact = Math.max(q ? q.qty : 0, scn);
     return `<div class="mrow" id="mrow-${m.id}">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>${cmtHtml(m.id)}
       <div class="cnt mut">По учёту: ${md.booked.length}${q || scn ? ' · факт: <span class="' + (fact >= md.booked.length ? 'ok' : 'bad') + '">' + fact + '</span>' : ''}${scn ? ' · отсканировано: ' + scn : ''}</div>
-      ${chips ? '<div class="chips">' + chips + '</div>' : ''}
+      ${chips ? '<div class="chips">' + chips + '</div>' : ''}${icm}
       <div class="qty"><button class="sm" data-q="${m.id}" data-d="-1" ${dis}>−</button>
         <input type="number" min="0" inputmode="numeric" data-qi="${m.id}" value="${q ? q.qty : ''}" placeholder="факт" ${dis}>
         <button class="sm" data-q="${m.id}" data-d="1" ${dis}>+</button>
@@ -311,7 +330,7 @@ function modelRow(md, c) {
   const cls = found >= md.booked.length ? 'ok' : 'bad';
   return `<div class="mrow" id="mrow-${m.id}">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
     ${cmtHtml(m.id)}<div class="cnt mut">По учёту: ${md.booked.length} · найдено: <span class="${md.booked.length || found ? cls : ''}">${found}</span></div>
-    <div class="chips">${chips}</div>
+    <div class="chips">${chips}</div>${icm}
     <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="${m.id}" ${dis}>📷 скан наклейки</button>${cmtBtn(m.id)}</div>
     <div class="qty" style="margin-top:6px"><span class="sm mut" style="align-self:center;min-width:92px">без наклейки:</span>
       <button class="sm" data-nlm="${m.id}" ${dis || (nl ? '' : 'disabled')}>−</button>
@@ -373,6 +392,7 @@ function bindPoint() {
   app.querySelectorAll('[data-nl]').forEach(b => b.onclick = () => act(() => rpc('fa_add', Object.assign(cred(), {
     p_point: S.cur.code, p_kind: 'nolabel', p_category: null, p_model: +b.dataset.nl, p_custom: null, p_inv: null, p_qty: 1, p_photo: null, p_note: null })), '+1 без наклейки'));
   app.querySelectorAll('[data-cmt]').forEach(b => b.onclick = () => editComment(+b.dataset.cmt));
+  app.querySelectorAll('[data-icmt]').forEach(b => b.onclick = () => editInvComment(b.dataset.icmt));
   app.querySelectorAll('[data-scanm]').forEach(b => b.onclick = () => scanForModel(+b.dataset.scanm));
   app.querySelectorAll('[data-nlm]').forEach(b => b.onclick = async () => {
     const l = [...S.cur.lines].reverse().find(x => x.result === 'nolabel' && x.model === +b.dataset.nlm); if (!l) return;
@@ -534,6 +554,7 @@ function absentMenu(inv) {
   const sh = modal(`<h3>${esc(inv)}${b[2] ? ' · 🏷' + esc(b[2]) : ''}</h3>
     <div class="sm" style="margin-bottom:12px">${esc(m ? m.name : '')}</div>
     ${b[2] ? '' : '<button class="pri" id="ab_bind" style="width:100%">📷 Сканировать наклейку</button><div class="sm mut" style="margin:4px 0 16px">Наклейка сразу привяжется к этой вещи, вещь отметится «на месте».</div>'}
+    ${invCmtBtn(inv)}
     <div class="sm mut">Нет на месте? Причина (необязательно)</div>
     <div class="chips" style="margin:6px 0">${reasons.map(r => '<span class="chip" data-r="' + esc(r) + '" style="cursor:pointer;font-size:13px;padding:5px 9px">' + esc(r) + '</span>').join('')}</div>
     <input id="ab_note" placeholder="или своя причина">
@@ -544,6 +565,7 @@ function absentMenu(inv) {
     sh.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('bad', x === c)); });
   $('#ab_x', sh).onclick = closeModal;
   const abb = $('#ab_bind', sh); if (abb) abb.onclick = () => bindScan(inv);
+  const ic1 = $('#icmt', sh); if (ic1) ic1.onclick = () => editInvComment(inv);
   $('#ab_ok', sh).onclick = async () => {
     try { await rpc('fa_set_missing', Object.assign(cred(), { p_point: S.cur.code, p_inv: inv, p_note: $('#ab_note', sh).value }));
       closeModal(); toast('✗ ' + inv + ' — отсутствует', 'bad'); await reload(); }
@@ -561,6 +583,7 @@ function markMenu(lineId) {
   const sh = modal(`<h3>${esc(l.inv)}${label ? ' · 🏷' + esc(label) : ''}</h3>
     <div class="sm">${esc(m ? m.name : (l.custom || ''))}</div><div class="sm mut" style="margin-bottom:12px">${what}${l.by ? ' · отметил: ' + esc(l.by) : ''}</div>
     ${!label && l.inv && l.model && ['here', 'moved'].includes(l.result) ? '<button class="pri" id="mm_bind" style="width:100%;margin-bottom:12px">📷 Сканировать наклейку</button>' : ''}
+    ${l.inv ? invCmtBtn(l.inv) : ''}
     <button id="mm_del" style="width:100%;margin-bottom:8px">Снять отметку</button>
     <div class="sm mut" style="margin:-2px 0 12px">Вещь снова станет «не найдена». Наклейка${label ? ' останется привязанной' : ''}.</div>
     ${label ? `<button id="mm_unb" style="width:100%;margin-bottom:8px">Отвязать наклейку 🏷${esc(label)}</button>
@@ -568,6 +591,7 @@ function markMenu(lineId) {
     <div class="center"><button class="ghost" id="mm_x">Отмена</button></div>`);
   $('#mm_x', sh).onclick = closeModal;
   const mb = $('#mm_bind', sh); if (mb) mb.onclick = () => bindScan(l.inv);
+  const ic2 = $('#icmt', sh); if (ic2) ic2.onclick = () => editInvComment(l.inv);
   $('#mm_del', sh).onclick = async () => {
     try { await rpc('fa_delete_line', Object.assign(cred(), { p_point: S.cur.code, p_line: l.id })); closeModal(); toast('Отметка снята', 'ok'); await reload(); }
     catch (e) { toast(e.message, 'bad'); }
@@ -996,7 +1020,7 @@ function admExport(box) {
       const rows = [['Тип', 'Код точки', 'Точка', 'Статус описи', 'Инв. №', 'Наклейка', 'Модель', 'Кол-во', 'Откуда (по учёту)', 'Комментарий']];
       d.points.forEach(p => {
         const st = p.status === 'closed' ? 'закрыта' : 'идёт';
-        (p.comments || []).forEach(x => rows.push(['Комментарий', p.code, p.name, st, '', '', x.model || '(вся точка)', '', '', x.text + (x.by ? ' — ' + x.by : '')]));
+        (p.comments || []).forEach(x => rows.push(['Комментарий', p.code, p.name, st, x.inv && !/^0312\d{5}$/.test(x.inv) ? x.inv : '', x.inv ? (/^0312\d{5}$/.test(x.inv) ? x.inv : L[x.inv] || '') : '', x.model || (x.inv ? '' : '(вся точка)'), '', '', x.text + (x.by ? ' — ' + x.by : '')]));
         p.moved.forEach(x => rows.push(['Перемещение', p.code, p.name, st, x.inv, L[x.inv] || '', x.model, 1, (x.from || '') + ' ' + (x.from_name || ''), '']));
         p.shortage.forEach(x => rows.push(['Недостача', p.code, p.name, st, x.invs.join(', '), x.invs.map(i => L[i]).filter(Boolean).join(', '), x.model, x.qty, '', [x.nolabel ? 'без наклейки найдено ' + x.nolabel : '', x.confirmed ? 'подтверждено отсутствие: ' + x.confirmed + (x.notes ? ' (' + x.notes + ')' : '') : ''].filter(Boolean).join('; ')]));
         p.surplus.forEach(x => rows.push(['Излишек', p.code, p.name, st, x.inv && !/^0312\d{5}$/.test(x.inv) ? x.inv : '', x.inv && /^0312\d{5}$/.test(x.inv) ? x.inv : '', x.model, x.qty, '', ({ unknown: 'номера нет в реестре', custom: 'нет в справочнике', nolabel: 'без наклейки сверх учёта', qty: 'больше, чем по учёту' }[x.kind] || '') + (x.note ? '; ' + x.note : '') + (x.photo ? '; фото: ' + photoUrl(x.photo) : '')]));
