@@ -248,15 +248,24 @@ function sheet(html){const bg=document.createElement('div');bg.className='sheet-
 
 // ---------- Сегодня ----------
 async function viewToday(){
-  const st=S.st,today=st.today;
-  const list=await rpc('pr_shifts',{p_token:S.token,p_from:today,p_to:today,p_user:st.me.id});
+  const st=S.st,today=st.today,back=st.settings.backfill==='1';
+  const monthStart=today.slice(0,8)+'01';
+  if(!back||!S.workDate||S.workDate>today||S.workDate<monthStart)S.workDate=today;
+  const date=S.workDate,isToday=date===today;
+  const list=await rpc('pr_shifts',{p_token:S.token,p_from:date,p_to:date,p_user:st.me.id});
   const day=groupDays(list.filter(s=>s.user_id===st.me.id))[0]||null;
   const locked=st.me.access==='worker'&&day&&!day.pending;
-  $('#main').innerHTML=`<div class="card"><div class="row"><div class="grow"><div class="mut small">Сегодня</div><div class="b" style="font-size:20px">${dlabel(today)}</div></div>
-    ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>
+  let opts='';if(back){for(let d=today;d>=monthStart;d=addDays(d,-1))opts+=`<option value="${d}" ${d===date?'selected':''}>${d===today?'Сегодня, ':''}${dlabel(d)}</option>`}
+  $('#main').innerHTML=`<div class="card">
+    ${back?`<div class="mut small">День смены</div><select id="wd" style="margin:6px 0 2px;font-weight:600">${opts}</select>
+       <div class="row" style="margin-top:6px"><div class="grow small mut">${isToday?'':'Заполнение прошлых дней этого месяца'}</div>
+       ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>`
+     :`<div class="row"><div class="grow"><div class="mut small">Сегодня</div><div class="b" style="font-size:20px">${dlabel(today)}</div></div>
+       ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>`}
     <div id="form"></div></div>
     ${locked?'<div class="mut small" style="padding:0 6px">Смена подтверждена шеф-поваром. Изменить может только он.</div>':''}`;
-  dayForm($('#form'),{user:st.me,date:today,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
+  if(back)$('#wd').onchange=e=>{S.workDate=e.target.value;render()};
+  dayForm($('#form'),{user:st.me,date,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
 }
 
 // ---------- Мои смены (работник) ----------
@@ -356,6 +365,7 @@ async function viewRoles(){
       <div class="mut small">Полный выход от ${hrs(r.norm_hours||ss.norm_hours||8)}${r.active?'':' · отключена'}</div></div>
       <div class="b">${money(r.base_salary)}</div></div></div>`).join(''):'<div class="empty">Должностей пока нет</div>')+
     `<div class="h2">Настройки расчёта</div><div class="card">
+      <label class="chk" style="margin-top:4px"><input type="checkbox" id="sBack" ${ss.backfill==='1'?'checked':''}> Работники могут вносить прошлые дни этого месяца</label>
       <label class="f">Рабочих дней в неделю (норма)</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
       <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше часов полного выхода (задаётся у должности) — пропорционально.</div>
       <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(ss.taxi)}">
@@ -366,7 +376,7 @@ async function viewRoles(){
   $('#addRole').onclick=()=>roleSheet(null);
   document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
   $('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['taxi',$('#sTaxi').value||'0'],
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['backfill',$('#sBack').checked?'1':'0'],['taxi',$('#sTaxi').value||'0'],
                      ['taxi_after',timeVal('sTaxiAfter')],['day_starts',timeVal('sDay')]])
       await rpc('pr_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
