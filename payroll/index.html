@@ -200,9 +200,10 @@ function dayForm(el,ctx,onSaved){
   const d=ctx.day, dRow=d?(d.slots[1]||d.slots[2]):null;
   let start=d?hm(d.start):'', end=d?hm(d.end):'';
   let role=dRow?.role_id??ctx.lastRole?.['1']??user.role_id??'';
-  const salFor=rid=>{if(dRow&&dRow.role_id==rid&&dRow.rate_type==='month')return{sal:+dRow.rate,norm:+(dRow.norm_hours||normSet),own:true};
+  const normOf=rid=>+(st.roles.find(x=>x.id==rid)?.norm_hours)||normSet;
+  const salFor=rid=>{if(dRow&&dRow.role_id==rid&&dRow.rate_type==='month')return{sal:+dRow.rate,norm:normOf(rid),own:true};
     const r=st.roles.find(x=>x.id==rid);if(!r)return null;
-    const own=user.role_id==rid&&+user.salary>0;return{sal:own?+user.salary:+r.base_salary,norm:normSet,own}};
+    const own=user.role_id==rid&&+user.salary>0;return{sal:own?+user.salary:+r.base_salary,norm:normOf(rid),own}};
   const draw=()=>{
     let s=tmin(start),e=tmin(end),H=0;
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
@@ -352,12 +353,11 @@ async function viewRoles(){
   await refreshState();const st=S.st,ss=st.settings;
   $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая должность</button>`+
     (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
-      <div class="mut small">Базовый оклад${r.active?'':' · отключена'}</div></div>
+      <div class="mut small">Полный выход от ${hrs(r.norm_hours||ss.norm_hours||8)}${r.active?'':' · отключена'}</div></div>
       <div class="b">${money(r.base_salary)}</div></div></div>`).join(''):'<div class="empty">Должностей пока нет</div>')+
     `<div class="h2">Настройки расчёта</div><div class="card">
       <label class="f">Рабочих дней в неделю (норма)</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
-      <label class="f">Полный выход, часов</label><input id="sNorm" type="number" inputmode="decimal" step="0.5" value="${esc(ss.norm_hours||8)}">
-      <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше полного выхода — пропорционально.</div>
+      <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше часов полного выхода (задаётся у должности) — пропорционально.</div>
       <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(ss.taxi)}">
       <label class="f">Такси, если ушёл позже</label>${timePick('sTaxiAfter',ss.taxi_after||'23:00')}
       <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
@@ -366,7 +366,7 @@ async function viewRoles(){
   $('#addRole').onclick=()=>roleSheet(null);
   document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
   $('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['taxi',$('#sTaxi').value||'0'],
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['taxi',$('#sTaxi').value||'0'],
                      ['taxi_after',timeVal('sTaxiAfter')],['day_starts',timeVal('sDay')]])
       await rpc('pr_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
@@ -376,12 +376,14 @@ function roleSheet(r){
     <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Официант">
     <label class="f">Базовый оклад в месяц, ֏</label><input id="rr" type="number" inputmode="numeric" value="${r?+r.base_salary:''}">
     <div class="mut small" style="margin-top:4px">Платится, когда человек работает не на своей основной должности (или если у него не задан личный оклад).</div>
+    <label class="f">Полный выход, часов</label><input id="rh" type="number" inputmode="decimal" step="0.5" value="${r?+(r.norm_hours||8):8}">
+    <div class="mut small" style="margin-top:4px">Если отработано столько часов или больше — выход полный. Меньше — оплата пропорционально.</div>
     <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
     <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
     <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
   el.querySelector('#rsv').onclick=async()=>{try{await rpc('pr_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
-      p_salary:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0});
+      p_salary:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_norm:+el.querySelector('#rh').value||8});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
