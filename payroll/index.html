@@ -188,6 +188,10 @@ function bindTime(id,cb){const hs=$('#'+id+'_h'),ms=$('#'+id+'_m');
 
 // ---------- форма дня (общая для работника и шефа) ----------
 // ctx: {user_id,user_name,date,day(existing grouped day or null),readonly,lastRole}
+function weekStart(ds){const d=pd(ds);const k=(d.getDay()+6)%7;d.setDate(d.getDate()-k);return iso(d)}
+async function priorFullDays(uid,ds){const w=weekStart(ds);if(w===ds)return 0;
+  const l=await rpc('pr_shifts',{p_token:S.token,p_from:w,p_to:addDays(ds,-1),p_user:uid});
+  const fh=+(S.st.settings.full_day_hours||14);return groupDays(l).filter(d=>d.hours>=fh).length}
 function daysInMonth(ds){const d=pd(ds);return new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
 // ставка выхода = оклад × 7 / (раб. дней в неделю × дней в месяце)
 function dayRate(sal,ds){const w=+(S.st.settings.week_days||6)||6;return Math.round(sal*7/(w*daysInMonth(ds)))}
@@ -208,7 +212,9 @@ function dayForm(el,ctx,onSaved){
     let s=tmin(start),e=tmin(end),H=0;
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
     const info=role?salFor(role):null, rate=info?dayRate(info.sal,ctx.date):0;
-    const pay=info&&H?Math.round(rate*Math.min(H/info.norm,1)):0;
+    const fh=+(st.settings.full_day_hours||14), fm=+(st.settings.full_day_mult||2);
+    const mult=H>=fh&&(ctx.priorFull||0)>0?fm:1;
+    const pay=info&&H?Math.round(rate*Math.min(H/info.norm,1))*mult:0;
     const hasTaxi=H>0&&user.taxi_ok!==false&&e>taxiAfter;
     const ok=H>0&&info&&info.sal>0;
     const rname=dRow&&dRow.role_id==role?dRow.role:(st.roles.find(r=>r.id==role)?.name||'');
@@ -224,6 +230,8 @@ function dayForm(el,ctx,onSaved){
           ${H<info.norm?`<div class="row small" style="margin-top:4px;color:var(--warn)"><div class="grow">Неполный выход: ${hrs(H)} из ${hrs(info.norm)}</div><div>${money(pay)}</div></div>`:''}
           ${info.sal>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Для этой должности не задан оклад</div>`}`:''}
         </div>
+        ${mult>1?`<div class="slot" style="background:var(--okbg)"><div class="row"><div class="grow t">Полный день ×${fm}</div><div class="b">${money(pay)}</div></div>
+          <div class="small mut" style="margin-top:4px">Уже есть полный день на этой неделе — этот оплачивается ×${fm}</div></div>`:''}
         ${hasTaxi?`<div class="slot"><div class="row"><div class="grow t">🚕 Такси</div><div class="b">+${money(taxi)}</div></div></div>`:''}
         <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">Итого за день</div><div class="total">${money(pay+(hasTaxi?taxi:0))}</div></div></div>`:
         (ctx.readonly?'':`<div class="mut small" style="margin-top:10px">Укажите, во сколько пришли и ушли.</div>`)}
@@ -265,7 +273,8 @@ async function viewToday(){
     <div id="form"></div></div>
     ${locked?'<div class="mut small" style="padding:0 6px">Смена подтверждена шеф-поваром. Изменить может только он.</div>':''}`;
   if(back)$('#wd').onchange=e=>{S.workDate=e.target.value;render()};
-  dayForm($('#form'),{user:st.me,date,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
+  const priorFull=await priorFullDays(st.me.id,date);
+  dayForm($('#form'),{user:st.me,date,day,readonly:locked,lastRole:st.last_role,priorFull},async()=>{await refreshState();render()});
 }
 
 // ---------- Мои смены (работник) ----------
@@ -291,6 +300,7 @@ function dayCard(d,showName,actions){
       <span class="pill ${d.pending?'pending':'confirmed'}">${d.pending?'Ждёт':'✓'}</span></div>
     <div class="line small"><div>${esc([...new Set(sl.map(s=>s.role))].join(' / '))}${d.hours<+(sl[0].norm_hours||0)?' <span style="color:var(--warn)">· неполный</span>':''}</div><div>${money(d.pay)}</div></div>
     ${d.taxi?`<div class="line small"><div>🚕 Такси</div><div>${money(d.taxi)}</div></div>`:''}
+    ${+(sl[0].mult||1)>1?`<div class="line small" style="color:var(--ok)"><div>Полный день ×${+sl[0].mult}</div><div></div></div>`:''}
     <div class="line"><div class="b">Итого</div><div class="b">${money(d.total)}</div></div>
     ${actions&&d.pending?`<button class="okb wide sm" data-confirm="${d.ids.join(',')}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
 }
@@ -323,7 +333,7 @@ function openDayEditor(uid,name,date,day){
   const sh=sheet(`<div class="row"><h3 class="grow">${esc(name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
     <div class="mut">${dlabel(date)}</div><div id="sf"></div>`);
   sh.el.querySelector('#cls').onclick=sh.close;
-  dayForm(sh.el.querySelector('#sf'),{user:(S.st.users||[]).find(u=>u.id===uid)||{id:uid},date,day},()=>{sh.close();render()});
+  priorFullDays(uid,date).then(priorFull=>dayForm(sh.el.querySelector('#sf'),{user:(S.st.users||[]).find(u=>u.id===uid)||{id:uid},date,day,priorFull},()=>{sh.close();render()}));
 }
 function openAddShift(){
   const users=(S.st.users||[]).filter(u=>u.active);
@@ -368,6 +378,9 @@ async function viewRoles(){
       <label class="chk" style="margin-top:4px"><input type="checkbox" id="sBack" ${ss.backfill==='1'?'checked':''}> Работники могут вносить прошлые дни этого месяца</label>
       <label class="f">Рабочих дней в неделю (норма)</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
       <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше часов полного выхода (задаётся у должности) — пропорционально.</div>
+      <label class="f">Полный день — от, часов</label><input id="sFullH" type="number" inputmode="decimal" step="0.5" value="${esc(ss.full_day_hours||14)}">
+      <label class="f">Второй и следующие полные дни за неделю — множитель</label><input id="sFullM" type="number" inputmode="decimal" step="0.5" value="${esc(ss.full_day_mult||2)}">
+      <div class="mut small" style="margin-top:4px">Неделя — с понедельника по воскресенье. Первый полный день входит в оклад, следующие оплачиваются с множителем. Такси не умножается.</div>
       <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(ss.taxi)}">
       <label class="f">Такси, если ушёл позже</label>${timePick('sTaxiAfter',ss.taxi_after||'23:00')}
       <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
@@ -376,7 +389,7 @@ async function viewRoles(){
   $('#addRole').onclick=()=>roleSheet(null);
   document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
   $('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['backfill',$('#sBack').checked?'1':'0'],['taxi',$('#sTaxi').value||'0'],
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['backfill',$('#sBack').checked?'1':'0'],['full_day_hours',$('#sFullH').value||'14'],['full_day_mult',$('#sFullM').value||'2'],['taxi',$('#sTaxi').value||'0'],
                      ['taxi_after',timeVal('sTaxiAfter')],['day_starts',timeVal('sDay')]])
       await rpc('pr_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
