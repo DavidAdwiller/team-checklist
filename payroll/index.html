@@ -393,19 +393,34 @@ async function exportXlsx(from,to,btn){
     const H={font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'1F5FBF'}},alignment:{horizontal:'center',vertical:'center',wrapText:true},border:{bottom:{style:'thin',color:{rgb:'999999'}}}};
     const C={alignment:{horizontal:'center'}},M={numFmt:'#,##0'},B={font:{bold:true}},BM={font:{bold:true},numFmt:'#,##0'};
     const cell=(v,s)=>({v,t:typeof v==='number'?'n':'s',s});
-    // лист 1: табель
-    const t=[[cell('Ամսաթիվ',H),...people.map(u=>cell(nm(u),H))]];
-    for(const ds of dates){t.push([cell(fmtD(ds),B),...people.map(u=>{const d=byKey.get(u.id+'|'+ds);
-      if(!d)return cell(ds<=today?'Օֆֆ':'',{...C,font:{color:{rgb:'888888'}}});
-      const code=dayCode(d,fh)+(+(d.slots[1]||d.slots[2]).mult>1?' ×'+(+(d.slots[1]||d.slots[2]).mult):'');
-      return cell(code,code.startsWith('Ֆուլ')?{...C,font:{bold:true},fill:{fgColor:{rgb:'E5F4EA'}}}:C)})])}
+    // лист 1: табель — сотрудники строками, даты колонками; после каждого воскресенья колонка «Ֆուլ за неделю»
     const sums=people.map(u=>{const ds=days.filter(d=>d.user_id===u.id);return{n:ds.length,h:ds.reduce((a,d)=>a+d.hours,0),pay:ds.reduce((a,d)=>a+d.pay,0),
       taxi:ds.reduce((a,d)=>a+d.taxi,0),pend:ds.filter(d=>d.pending).reduce((a,d)=>a+d.total,0),full:ds.filter(d=>d.hours>=fh).length,
       x2:ds.filter(d=>+(d.slots[1]||d.slots[2]).mult>1).length,ds}});
-    t.push([]);
-    for(const[l,f,sty]of[['Выходов',x=>x.n,C],['Часов',x=>Math.round(x.h*100)/100,C],['Оплата, ֏',x=>x.pay,M],['Такси, ֏',x=>x.taxi,M],['Итого, ֏',x=>x.pay+x.taxi,BM],['Не подтверждено, ֏',x=>x.pend,M]])
-      t.push([cell(l,B),...sums.map(x=>cell(f(x),sty))]);
-    const ws1=XLSX.utils.aoa_to_sheet(t);ws1['!cols']=[{wch:11},...people.map(()=>({wch:13}))];ws1['!rows']=[{hpt:32}];ws1['!freeze']={xSplit:1,ySplit:1};
+    const WDH=['կիր','երկ','երք','չոր','հնգ','ուր','շբթ'];
+    const edge={right:{style:'medium',color:{rgb:'1F5FBF'}}};
+    const cols=[];let wkStart=dates[0],wk=0;   // {type:'d',ds,wk,sun} | {type:'w',from,to}
+    dates.forEach((ds,i)=>{const dow=pd(ds).getDay();cols.push({type:'d',ds,wk});
+      if(dow===0||i===dates.length-1){cols.push({type:'w',from:wkStart,to:ds});wk++;wkStart=addDays(ds,1)}});
+    const shadeOf=c=>c.wk%2?{fgColor:{rgb:'F3F3EF'}}:undefined;
+    const WH={...H,fill:{fgColor:{rgb:'0F3F8F'}},border:edge};
+    const head=[cell('Աշխատակից',H),...cols.map(c=>c.type==='d'?cell(fmtD(c.ds).slice(0,5)+'\n'+WDH[pd(c.ds).getDay()],H)
+      :cell('Ֆուլ\n'+fmtD(c.from).slice(0,5)+'–'+fmtD(c.to).slice(0,5),WH)),
+      ...['Выходов','Часов','Оплата, ֏','Такси, ֏','Итого, ֏','Не подтв., ֏'].map(v=>cell(v,H))];
+    const t=[head];
+    people.forEach((u,pi)=>{const x=sums[pi];
+      t.push([cell(nm(u),B),...cols.map(c=>{
+        if(c.type==='w'){let n=0;for(let d2=c.from;d2<=c.to;d2=addDays(d2,1)){const y=byKey.get(u.id+'|'+d2);if(y&&y.hours>=fh)n++}
+          return cell(n,{...C,font:{bold:true,color:{rgb:n>=2?'B3261E':n?'1D7A46':'999999'}},fill:{fgColor:{rgb:n>=2?'FBE7E5':'E8EFFA'}},border:edge})}
+        const d=byKey.get(u.id+'|'+c.ds),sh=shadeOf(c),wf=st=>sh&&!st.fill?{...st,fill:sh}:st;
+        if(!d)return cell(c.ds<=today?'Օֆֆ':'',wf({...C,font:{color:{rgb:'999999'}}}));
+        const m=+(d.slots[1]||d.slots[2]).mult,code=dayCode(d,fh)+(m>1?' ×'+m:'');
+        return cell(code,wf(code.startsWith('Ֆուլ')?{...C,font:{bold:true},fill:{fgColor:{rgb:m>1?'C8E6C9':'E5F4EA'}}}:C))}),
+        cell(x.n,C),cell(Math.round(x.h*100)/100,C),cell(x.pay,M),cell(x.taxi,M),cell(x.pay+x.taxi,BM),cell(x.pend,M)]);
+    });
+    const ws1=XLSX.utils.aoa_to_sheet(t);
+    ws1['!cols']=[{wch:27},...cols.map(c=>({wch:c.type==='w'?9:6.5})),{wch:8},{wch:7},{wch:10},{wch:9},{wch:11},{wch:11}];
+    ws1['!rows']=[{hpt:46}];ws1['!freeze']={xSplit:1,ySplit:1};
     // лист 2: расчёт
     const r=[['Сотрудник','Должность','Оклад, ֏','Выходов','Полных дней','из них ×'+(+(st.settings.full_day_mult||2)),'Часов','Оплата, ֏','Такси, ֏','Итого, ֏','Не подтверждено, ֏'].map(v=>cell(v,H))];
     people.forEach((u,i)=>{const x=sums[i];r.push([cell(nm(u)),cell(roleOf(u.role_id)?.name||''),cell(+u.salary||0,M),cell(x.n,C),cell(x.full,C),cell(x.x2,C),
