@@ -1,0 +1,3 @@
+-- Затраты: применено в Supabase как миграция expenses_v1.
+-- Схема ex_private (categories, expenses), вход через pr_private (логины /payroll, доступ admin и chef).
+-- RPC: ex_state, ex_list, ex_save, ex_delete, ex_cat_save (категории — только admin).
