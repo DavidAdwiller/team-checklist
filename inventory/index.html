@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '25'; // при каждом обновлении менять вместе с version.json
+const APP_V = '26'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -181,10 +181,47 @@ function pointCard(p) {
 function renderPoints() {
   $('#app').innerHTML = `
   <header class="top"><div class="row"><h1>Мои точки</h1><span class="sm mut">${esc(S.auth.display)}</span><button class="ghost sm" id="lo">Выйти</button></div></header>
+  <div class="wrap" style="padding-bottom:0"><button id="gsb" style="width:100%">🔍 Поиск по всем точкам</button></div>
   <div class="wrap">${S.points.length ? S.points.map(pointCard).join('') :
     '<div class="card mut">За вами пока не закреплено ни одной точки. Обратитесь к администратору.</div>'}</div>`;
-  $('#lo').onclick = logout;
+  $('#lo').onclick = logout; $('#gsb').onclick = () => globalSearch('');
   document.querySelectorAll('[data-pt]').forEach(el => el.onclick = () => openPoint(el.dataset.pt));
+}
+
+// ---------- глобальный поиск по всем точкам ----------
+function globalSearch(q0) {
+  const here = S.view === 'point' && S.cur && !closed();
+  const RES = { here: '✓ найдено', moved: '→ найдено (перемещение)', missing: '✗ отмечено «отсутствует»', unknown: '? излишек', custom: '? излишек' };
+  const sh = modal(`<button class="ghost sm" id="gbk" style="margin-bottom:6px;padding-left:0">← Назад</button>
+    <h3>Поиск по всем точкам</h3>
+    <input id="gq" placeholder="Название, инв. номер, наклейка или точка" autocomplete="off" value="${esc(q0 || '')}">
+    <div class="sm mut" id="gn" style="margin:6px 2px"></div><div class="list" id="gl"></div>`);
+  $('#gbk', sh).onclick = closeModal;
+  const draw = async q => {
+    if (q.length < 2) { $('#gl', sh).innerHTML = ''; $('#gn', sh).textContent = 'Введите хотя бы 2 символа. Можно несколько слов: «сейф Չարենց».'; return; }
+    $('#gn', sh).textContent = 'Ищу…';
+    try {
+      const d = await rpc('fa_gsearch', Object.assign({}, { p_name: cred().p_name, p_pin: cred().p_pin, p_q: q }));
+      if (($('#gq', sh) || {}).value.trim() !== q) return;
+      const rows = d.rows || [], ex = d.extra || [];
+      $('#gn', sh).textContent = rows.length ? 'Найдено: ' + rows.length + (rows.length >= 100 ? ' (показаны первые 100, уточните запрос)' : '') : 'В учёте не найдено';
+      $('#gl', sh).innerHTML = rows.map(x => { const c = S.catById[x.cat] || {};
+        const seen = x.seen ? '<div class="sm" style="color:' + (x.seen.result === 'missing' ? 'var(--bad)' : 'var(--ok)') + '">' + (RES[x.seen.result] || x.seen.result) + ': ' + esc(x.seen.point) + '</div>' : '<div class="sm mut">ещё не отмечен</div>';
+        const acts = here && !(x.seen && x.seen.code === S.cur.code && x.seen.result !== 'missing')
+          ? '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">' + (x.label ? '' : '<button class="sm pri" data-gl="' + esc(x.inv) + '">📷 наклейка</button>')
+            + '<button class="sm" data-gm="' + esc(x.inv) + '" data-mid="' + x.model + '">✓ ' + (x.code === S.cur.code ? 'отметить' : 'нашли здесь') + '</button></div>' : '';
+        return '<div class="it" style="align-items:flex-start">' + faIcon(c.icon || 'box', 22) + '<div style="flex:1"><div>' + esc(x.name) + '</div>'
+          + '<div class="sm"><b>' + esc(x.inv) + '</b>' + (x.label ? ' · 🏷' + esc(x.label) : '') + ' · числится: <b>' + esc(x.point) + '</b></div>'
+          + '<div class="sm mut">' + (x.received ? 'поступил ' + esc(x.received.split('-').reverse().join('.')) : '') + (x.cost && +x.cost > 1 ? ' · ' + Math.round(+x.cost).toLocaleString('ru-RU') + ' ֏' : '') + '</div>'
+          + seen + acts + '</div></div>'; }).join('')
+        + (ex.length ? '<div class="h2" style="margin:12px 0 4px">Отмечены при описи как излишки</div>' + ex.map(x => '<div class="it"><div style="flex:1"><div>' + esc(x.name || '') + '</div><div class="sm">'
+          + (x.inv ? '<b>' + esc(x.inv) + '</b> · ' : '') + 'на точке: <b>' + esc(x.point) + '</b>' + (x.note ? ' · ' + esc(x.note) : '') + '</div></div></div>').join('') : '');
+      sh.querySelectorAll('[data-gl]').forEach(b => b.onclick = () => { closeModal(); bindScan(b.dataset.gl); });
+      sh.querySelectorAll('[data-gm]').forEach(b => b.onclick = () => { closeModal(); S.focus = +b.dataset.mid; doScan(b.dataset.gm); });
+    } catch (e) { $('#gn', sh).textContent = e.message; }
+  };
+  let t; $('#gq', sh).oninput = e => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => draw(v), 300); };
+  draw((q0 || '').trim()); setTimeout(() => $('#gq', sh).focus(), 50);
 }
 
 // ---------- точка ----------
@@ -418,7 +455,9 @@ function bindPoint() {
     ids.forEach(i => { const m = S.models[i]; if (m && m.name.toLowerCase().includes(q) && !hit.has(i)) hit.set(i, ''); });
     pr.innerHTML = [...hit].slice(0, 30).map(([i, sub]) => { const m = S.models[i], c = S.catById[m.cat];
       return '<div class="it" data-go="' + i + '">' + faIcon(c.icon, 22) + '<div style="flex:1">' + esc(m.name) + '<div class="sm mut">' + esc(c.name) + (sub ? ' · ' + esc(sub) : '') + '</div></div></div>'; }).join('')
-      || '<div class="sm mut" style="padding:8px">На точке не найдено. Если вещь есть — «+ Нашли вещь» внизу.</div>';
+      || '<div class="sm mut" style="padding:8px">На этой точке не найдено.</div>';
+    pr.insertAdjacentHTML('beforeend', '<button class="sm" id="pglob" style="width:100%;margin-top:6px">🌐 Искать «' + esc(ps.value.trim()) + '» по всем точкам</button>');
+    $('#pglob').onclick = () => { const v = ps.value.trim(); pr.innerHTML = ''; ps.value = ''; globalSearch(v); };
     pr.querySelectorAll('[data-go]').forEach(el => el.onclick = () => { pr.innerHTML = ''; ps.value = ''; showModel(+el.dataset.go); });
   };
   const cam = $('#cam'); if (cam) cam.onclick = openScanner;
@@ -941,10 +980,10 @@ async function showResults() {
 async function renderAdmin() {
   const t = S.adminTab;
   $('#app').innerHTML = `
-  <header class="top"><div class="row"><h1>Инвентаризация · админ</h1><button class="ghost sm" id="lo">Выйти</button></div></header>
+  <header class="top"><div class="row"><h1>Инвентаризация · админ</h1><button class="sm" id="gsb">🔍 Поиск</button><button class="ghost sm" id="lo">Выйти</button></div></header>
   <div class="wrap"><div class="tabs">${[['points', 'Точки'], ['users', 'Пользователи'], ['export', 'Выгрузка'], ['labels', 'Наклейки'], ['registry', 'Реестр'], ['pw', 'Пароль']]
     .map(([k, n]) => '<button class="sm ' + (k === t ? 'on' : '') + '" data-tab="' + k + '">' + n + '</button>').join('')}</div><div id="adm"></div></div>`;
-  $('#lo').onclick = logout;
+  $('#lo').onclick = logout; $('#gsb').onclick = () => globalSearch('');
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.adminTab = b.dataset.tab; renderAdmin(); });
   const box = $('#adm');
   try {
