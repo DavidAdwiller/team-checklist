@@ -83,7 +83,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '26'; // при каждом обновлении менять вместе с version.json
+const APP_V = '27'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -223,6 +223,9 @@ function globalSearch(q0) {
   let t; $('#gq', sh).oninput = e => { clearTimeout(t); const v = e.target.value.trim(); t = setTimeout(() => draw(v), 300); };
   draw((q0 || '').trim()); setTimeout(() => $('#gq', sh).focus(), 50);
 }
+
+// дата поступления и стоимость карточки
+const recvInfo = (d, c) => [d ? 'поступил ' + String(d).split('-').reverse().join('.') : '', c && +c > 1 ? Math.round(+c).toLocaleString('ru-RU') + ' ֏' : ''].filter(Boolean).join(' · ');
 
 // ---------- точка ----------
 async function openPoint(code, keepScroll) {
@@ -510,7 +513,7 @@ function modelCardsModal(mid) {
   modelCards(mid).then(rows => {
     const l = $('#mc_l', sh); if (!l) return;
     l.innerHTML = rows.length ? rows.map(x => `<div class="it" style="flex-wrap:wrap"><div style="flex:1;min-width:140px"><b>${esc(x.inv)}</b>${x.label ? ' · 🏷' + esc(x.label) : ''}
-        <div class="sm mut">${x.here ? 'на этой точке' : 'числится: ' + esc(x.point)}</div></div>
+        <div class="sm mut">${x.here ? 'на этой точке' : 'числится: ' + esc(x.point)}${x.received || x.cost ? ' · ' + esc(recvInfo(x.received, x.cost)) : ''}</div></div>
         ${x.label ? '' : '<button class="sm pri" data-cl="' + esc(x.inv) + '">📷 наклейка</button>'}<button class="sm" data-cm="${esc(x.inv)}">✓ отметить</button></div>`).join('')
       : '<div class="sm mut" style="padding:8px">В учёте свободных карточек этой модели нет</div>';
     l.querySelectorAll('[data-cl]').forEach(bt => bt.onclick = () => { closeModal(); S.focus = mid; bindScan(bt.dataset.cl); });
@@ -591,7 +594,8 @@ function absentMenu(inv) {
   const m = S.models[b[1]];
   const reasons = ['Не нашли', 'В ремонте', 'Сломан', 'Списан', 'Увезли на другую точку'];
   const sh = modal(`<h3>${esc(inv)}${b[2] ? ' · 🏷' + esc(b[2]) : ''}</h3>
-    <div class="sm" style="margin-bottom:12px">${esc(m ? m.name : '')}</div>
+    <div class="sm">${esc(m ? m.name : '')}</div>
+    <div class="sm mut" style="margin-bottom:12px">📅 ${esc(recvInfo(b[3], b[4]) || 'дата поступления не указана')}</div>
     ${b[2] ? '' : '<button class="pri" id="ab_bind" style="width:100%">📷 Сканировать наклейку</button><div class="sm mut" style="margin:4px 0 16px">Наклейка сразу привяжется к этой вещи, вещь отметится «на месте».</div>'}
     ${invCmtBtn(inv)}
     <div class="sm mut">Нет на месте? Причина (необязательно)</div>
@@ -620,7 +624,7 @@ function markMenu(lineId) {
   const what = { here: 'на месте', moved: 'перемещение — числится: ' + esc(l.from_name || l.from || ''), unknown: 'нет в реестре (излишек)',
     missing: 'отсутствует' + (l.note ? ': ' + esc(l.note) : '') }[l.result] || '';
   const sh = modal(`<h3>${esc(l.inv)}${label ? ' · 🏷' + esc(label) : ''}</h3>
-    <div class="sm">${esc(m ? m.name : (l.custom || ''))}</div><div class="sm mut" style="margin-bottom:12px">${what}${l.by ? ' · отметил: ' + esc(l.by) : ''}</div>
+    <div class="sm">${esc(m ? m.name : (l.custom || ''))}</div>${l.received || l.cost ? '<div class="sm mut">📅 ' + esc(recvInfo(l.received, l.cost)) + '</div>' : ''}<div class="sm mut" style="margin-bottom:12px">${what}${l.by ? ' · отметил: ' + esc(l.by) : ''}</div>
     ${!label && l.inv && l.model && ['here', 'moved'].includes(l.result) ? '<button class="pri" id="mm_bind" style="width:100%;margin-bottom:12px">📷 Сканировать наклейку</button>' : ''}
     ${l.inv ? invCmtBtn(l.inv) : ''}
     <button id="mm_del" style="width:100%;margin-bottom:8px">Снять отметку</button>
@@ -648,7 +652,7 @@ function bindFlow(label) {
   const taken = new Set(S.cur.booked.filter(b => b[2]).map(b => b[0]));
   const done = new Set(S.cur.lines.filter(l => l.inv).map(l => l.inv));
   const mine = S.cur.booked.filter(b => !taken.has(b[0]) && !done.has(b[0]))
-    .map(([inv, mid]) => ({ inv, mid, name: S.models[mid] ? S.models[mid].name : '' }))
+    .map(([inv, mid, , rc, cs]) => ({ inv, mid, rc, cs, name: S.models[mid] ? S.models[mid].name : '' }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const row = (inv, mid, name, sub) => { const m = S.models[mid], c = m ? S.catById[m.cat] : null;
     return '<div class="it" data-bind="' + esc(inv) + '"><div class="mic">' + (m && m.photo ? '<img src="' + esc(photoUrl(m.photo)) + '" alt="">' : faIcon(c ? c.icon : 'box', 24)) + '</div>'
@@ -664,7 +668,7 @@ function bindFlow(label) {
   const draw = async q => {
     const qq = q.toLowerCase();
     const loc = mine.filter(x => !q || x.name.toLowerCase().includes(qq) || x.inv.includes(q));
-    let html = loc.length ? '<div class="h2" style="margin:8px 0 4px">На этой точке, без наклейки</div>' + loc.slice(0, 60).map(x => row(x.inv, x.mid, x.name)).join('')
+    let html = loc.length ? '<div class="h2" style="margin:8px 0 4px">На этой точке, без наклейки</div>' + loc.slice(0, 60).map(x => row(x.inv, x.mid, x.name, esc(recvInfo(x.rc, x.cs)))).join('')
       : '<div class="sm mut" style="padding:8px 0">На этой точке ничего не найдено</div>';
     $('#bl', sh).innerHTML = html; bindRows();
     if (q.length >= 2) {
@@ -673,7 +677,7 @@ function bindFlow(label) {
         const other = (d.rows || []).filter(x => !x.here && !x.label);
         if (($('#bq', sh) || {}).value !== q) return;
         if (other.length) { $('#bl', sh).insertAdjacentHTML('beforeend', '<div class="h2" style="margin:12px 0 4px">В других местах (будет перемещение)</div>'
-          + other.map(x => row(x.inv, x.model, x.name, 'числится: ' + esc(x.point))).join('')); bindRows(); }
+          + other.map(x => row(x.inv, x.model, x.name, 'числится: ' + esc(x.point) + (x.received ? ' · ' + esc(recvInfo(x.received, x.cost)) : ''))).join('')); bindRows(); }
       } catch (e) {}
     }
   };
@@ -878,7 +882,7 @@ function scanForModel(mid, forceNew) {
       if (!free.length) { await addNew(); return; }
       const sh = modal(`<h3>Наклейка 🏷 ${esc(code)}</h3><div class="sm">${esc(m.name)}</div>
         <div class="sm mut" style="margin:8px 0 4px">Это вещь из учёта? Выберите карточку:</div>
-        <div class="list">${free.map(x => '<div class="it" data-fi="' + esc(x.inv) + '"><b>' + esc(x.inv) + '</b><div class="sm mut">' + (x.here ? 'на этой точке' : 'числится: ' + esc(x.point)) + '</div></div>').join('')}</div>
+        <div class="list">${free.map(x => '<div class="it" data-fi="' + esc(x.inv) + '"><b>' + esc(x.inv) + '</b><div class="sm mut">' + (x.here ? 'на этой точке' : 'числится: ' + esc(x.point)) + (x.received ? ' · ' + esc(recvInfo(x.received, x.cost)) : '') + '</div></div>').join('')}</div>
         <button id="fn" style="width:100%;margin-top:12px">Нет, это новая вещь (нет в учёте)</button>
         <div class="center" style="margin-top:8px"><button class="ghost" id="fx">Отмена</button></div>`);
       $('#fx', sh).onclick = closeModal; $('#fn', sh).onclick = addNew;
