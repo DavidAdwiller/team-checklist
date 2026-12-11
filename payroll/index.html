@@ -200,9 +200,10 @@ function dayForm(el,ctx,onSaved){
   const d=ctx.day, dRow=d?(d.slots[1]||d.slots[2]):null;
   let start=d?hm(d.start):'', end=d?hm(d.end):'';
   let role=dRow?.role_id??ctx.lastRole?.['1']??user.role_id??'';
-  const salFor=rid=>{if(dRow&&dRow.role_id==rid&&dRow.rate_type==='month')return{sal:+dRow.rate,norm:+(dRow.norm_hours||normSet),own:true};
+  const normOf=rid=>+(st.roles.find(x=>x.id==rid)?.norm_hours)||normSet;
+  const salFor=rid=>{if(dRow&&dRow.role_id==rid&&dRow.rate_type==='month')return{sal:+dRow.rate,norm:normOf(rid),own:true};
     const r=st.roles.find(x=>x.id==rid);if(!r)return null;
-    const own=user.role_id==rid&&+user.salary>0;return{sal:own?+user.salary:+r.base_salary,norm:normSet,own}};
+    const own=user.role_id==rid&&+user.salary>0;return{sal:own?+user.salary:+r.base_salary,norm:normOf(rid),own}};
   const draw=()=>{
     let s=tmin(start),e=tmin(end),H=0;
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
@@ -247,15 +248,24 @@ function sheet(html){const bg=document.createElement('div');bg.className='sheet-
 
 // ---------- Сегодня ----------
 async function viewToday(){
-  const st=S.st,today=st.today;
-  const list=await rpc('pr_shifts',{p_token:S.token,p_from:today,p_to:today,p_user:st.me.id});
+  const st=S.st,today=st.today,back=st.settings.backfill==='1';
+  const monthStart=today.slice(0,8)+'01';
+  if(!back||!S.workDate||S.workDate>today||S.workDate<monthStart)S.workDate=today;
+  const date=S.workDate,isToday=date===today;
+  const list=await rpc('pr_shifts',{p_token:S.token,p_from:date,p_to:date,p_user:st.me.id});
   const day=groupDays(list.filter(s=>s.user_id===st.me.id))[0]||null;
   const locked=st.me.access==='worker'&&day&&!day.pending;
-  $('#main').innerHTML=`<div class="card"><div class="row"><div class="grow"><div class="mut small">Сегодня</div><div class="b" style="font-size:20px">${dlabel(today)}</div></div>
-    ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>
+  let opts='';if(back){for(let d=today;d>=monthStart;d=addDays(d,-1))opts+=`<option value="${d}" ${d===date?'selected':''}>${d===today?'Сегодня, ':''}${dlabel(d)}</option>`}
+  $('#main').innerHTML=`<div class="card">
+    ${back?`<div class="mut small">День смены</div><select id="wd" style="margin:6px 0 2px;font-weight:600">${opts}</select>
+       <div class="row" style="margin-top:6px"><div class="grow small mut">${isToday?'':'Заполнение прошлых дней этого месяца'}</div>
+       ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>`
+     :`<div class="row"><div class="grow"><div class="mut small">Сегодня</div><div class="b" style="font-size:20px">${dlabel(today)}</div></div>
+       ${day?`<span class="pill ${day.pending?'pending':'confirmed'}">${day.pending?'Ждёт подтверждения':'Подтверждено'}</span>`:''}</div>`}
     <div id="form"></div></div>
     ${locked?'<div class="mut small" style="padding:0 6px">Смена подтверждена шеф-поваром. Изменить может только он.</div>':''}`;
-  dayForm($('#form'),{user:st.me,date:today,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
+  if(back)$('#wd').onchange=e=>{S.workDate=e.target.value;render()};
+  dayForm($('#form'),{user:st.me,date,day,readonly:locked,lastRole:st.last_role},async()=>{await refreshState();render()});
 }
 
 // ---------- Мои смены (работник) ----------
@@ -352,12 +362,12 @@ async function viewRoles(){
   await refreshState();const st=S.st,ss=st.settings;
   $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая должность</button>`+
     (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
-      <div class="mut small">Базовый оклад${r.active?'':' · отключена'}</div></div>
+      <div class="mut small">Полный выход от ${hrs(r.norm_hours||ss.norm_hours||8)}${r.active?'':' · отключена'}</div></div>
       <div class="b">${money(r.base_salary)}</div></div></div>`).join(''):'<div class="empty">Должностей пока нет</div>')+
     `<div class="h2">Настройки расчёта</div><div class="card">
+      <label class="chk" style="margin-top:4px"><input type="checkbox" id="sBack" ${ss.backfill==='1'?'checked':''}> Работники могут вносить прошлые дни этого месяца</label>
       <label class="f">Рабочих дней в неделю (норма)</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
-      <label class="f">Полный выход, часов</label><input id="sNorm" type="number" inputmode="decimal" step="0.5" value="${esc(ss.norm_hours||8)}">
-      <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше полного выхода — пропорционально.</div>
+      <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше часов полного выхода (задаётся у должности) — пропорционально.</div>
       <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(ss.taxi)}">
       <label class="f">Такси, если ушёл позже</label>${timePick('sTaxiAfter',ss.taxi_after||'23:00')}
       <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
@@ -366,7 +376,7 @@ async function viewRoles(){
   $('#addRole').onclick=()=>roleSheet(null);
   document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
   $('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['taxi',$('#sTaxi').value||'0'],
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['backfill',$('#sBack').checked?'1':'0'],['taxi',$('#sTaxi').value||'0'],
                      ['taxi_after',timeVal('sTaxiAfter')],['day_starts',timeVal('sDay')]])
       await rpc('pr_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
@@ -376,12 +386,14 @@ function roleSheet(r){
     <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Официант">
     <label class="f">Базовый оклад в месяц, ֏</label><input id="rr" type="number" inputmode="numeric" value="${r?+r.base_salary:''}">
     <div class="mut small" style="margin-top:4px">Платится, когда человек работает не на своей основной должности (или если у него не задан личный оклад).</div>
+    <label class="f">Полный выход, часов</label><input id="rh" type="number" inputmode="decimal" step="0.5" value="${r?+(r.norm_hours||8):8}">
+    <div class="mut small" style="margin-top:4px">Если отработано столько часов или больше — выход полный. Меньше — оплата пропорционально.</div>
     <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
     <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
     <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
   el.querySelector('#rsv').onclick=async()=>{try{await rpc('pr_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
-      p_salary:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0});
+      p_salary:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_norm:+el.querySelector('#rh').value||8});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
