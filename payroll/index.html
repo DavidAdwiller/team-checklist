@@ -354,7 +354,8 @@ async function viewPay(){
   const rows=Object.entries(by).map(([id,v])=>({id,name:v.name,sum:summarize(v.list)})).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
   const all=summarize(list);
   $('#main').innerHTML=periodNav('p')+
-    `<div class="card"><div class="mut small">Всего по всем за период</div><div class="big">${money(all.total)}</div>
+    `<div class="two" style="margin:6px 0"><button id="xP">⬇ Excel за период</button><button id="xM">⬇ Excel за месяц</button></div>
+    <div class="card"><div class="mut small">Всего по всем за период</div><div class="big">${money(all.total)}</div>
       <div class="mut small">${hrs(all.hours)} · оплата ${money(all.pay)} · такси ${money(all.taxi)}</div>
       ${all.pendingTotal?`<div class="small" style="color:var(--warn);margin-top:4px">Не подтверждено: ${money(all.pendingTotal)}</div>`:''}</div>`+
     (rows.length?rows.map(r=>`<div class="card tap" data-u="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
@@ -365,6 +366,65 @@ async function viewPay(){
       :'<div class="empty">Смен за период нет</div>');
   bindPeriod();
   document.querySelectorAll('[data-u]').forEach(c=>c.onclick=()=>{const d=c.querySelector('.det');d.hidden=!d.hidden});
+  const mf=S.period.from.slice(0,8)+'01',mt=iso(new Date(+mf.slice(0,4),+mf.slice(5,7),0));
+  $('#xP').onclick=()=>exportXlsx(S.period.from,S.period.to,$('#xP'));
+  $('#xM').onclick=()=>exportXlsx(mf,mt,$('#xM'));
+}
+
+// ---------- Выгрузка в Excel ----------
+const XLSX_URL='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
+function loadXlsx(){if(window.XLSX)return Promise.resolve();return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=XLSX_URL;sc.onload=ok;sc.onerror=()=>no(new Error('Не удалось загрузить модуль Excel'));document.head.appendChild(sc)})}
+function dayCode(d,fh){if(d.hours>=fh)return 'Ֆուլ';const a=d.slots[1],b=d.slots[2];if(a&&b)return (+b.hours>=+a.hours)?'2':'1';return a?'1':'2'}
+async function exportXlsx(from,to,btn){
+  const old=btn.textContent;btn.disabled=true;btn.textContent='Готовлю…';
+  try{
+    await loadXlsx();await refreshState();
+    const st=S.st,fh=+(st.settings.full_day_hours||14),today=st.today;
+    const list=await rpc('pr_shifts',{p_token:S.token,p_from:from,p_to:to,p_user:null});
+    const days=groupDays(list),roleOf=id=>st.roles.find(r=>r.id==id);
+    // сотрудники: все активные кроме админов + все, у кого есть смены
+    const um=new Map();(st.users||[]).forEach(u=>{if(u.access!=='admin'&&u.active)um.set(u.id,u)});
+    days.forEach(d=>{if(!um.has(d.user_id))um.set(d.user_id,(st.users||[]).find(u=>u.id===d.user_id)||{id:d.user_id,name:d.user_name})});
+    const people=[...um.values()].sort((a,b)=>((roleOf(a.role_id)?.sort??99)-(roleOf(b.role_id)?.sort??99))||String(a.name).localeCompare(b.name,'hy'));
+    const nm=u=>u.legal_name||u.name;
+    const dates=[];for(let d=from;d<=to;d=addDays(d,1))dates.push(d);
+    const byKey=new Map(days.map(d=>[d.user_id+'|'+d.date,d]));
+    const fmtD=ds=>ds.slice(8,10)+'.'+ds.slice(5,7)+'.'+ds.slice(2,4);
+    const H={font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'1F5FBF'}},alignment:{horizontal:'center',vertical:'center',wrapText:true},border:{bottom:{style:'thin',color:{rgb:'999999'}}}};
+    const C={alignment:{horizontal:'center'}},M={numFmt:'#,##0'},B={font:{bold:true}},BM={font:{bold:true},numFmt:'#,##0'};
+    const cell=(v,s)=>({v,t:typeof v==='number'?'n':'s',s});
+    // лист 1: табель
+    const t=[[cell('Ամսաթիվ',H),...people.map(u=>cell(nm(u),H))]];
+    for(const ds of dates){t.push([cell(fmtD(ds),B),...people.map(u=>{const d=byKey.get(u.id+'|'+ds);
+      if(!d)return cell(ds<=today?'Օֆֆ':'',{...C,font:{color:{rgb:'888888'}}});
+      const code=dayCode(d,fh)+(+(d.slots[1]||d.slots[2]).mult>1?' ×'+(+(d.slots[1]||d.slots[2]).mult):'');
+      return cell(code,code.startsWith('Ֆուլ')?{...C,font:{bold:true},fill:{fgColor:{rgb:'E5F4EA'}}}:C)})])}
+    const sums=people.map(u=>{const ds=days.filter(d=>d.user_id===u.id);return{n:ds.length,h:ds.reduce((a,d)=>a+d.hours,0),pay:ds.reduce((a,d)=>a+d.pay,0),
+      taxi:ds.reduce((a,d)=>a+d.taxi,0),pend:ds.filter(d=>d.pending).reduce((a,d)=>a+d.total,0),full:ds.filter(d=>d.hours>=fh).length,
+      x2:ds.filter(d=>+(d.slots[1]||d.slots[2]).mult>1).length,ds}});
+    t.push([]);
+    for(const[l,f,sty]of[['Выходов',x=>x.n,C],['Часов',x=>Math.round(x.h*100)/100,C],['Оплата, ֏',x=>x.pay,M],['Такси, ֏',x=>x.taxi,M],['Итого, ֏',x=>x.pay+x.taxi,BM],['Не подтверждено, ֏',x=>x.pend,M]])
+      t.push([cell(l,B),...sums.map(x=>cell(f(x),sty))]);
+    const ws1=XLSX.utils.aoa_to_sheet(t);ws1['!cols']=[{wch:11},...people.map(()=>({wch:13}))];ws1['!rows']=[{hpt:32}];ws1['!freeze']={xSplit:1,ySplit:1};
+    // лист 2: расчёт
+    const r=[['Сотрудник','Должность','Оклад, ֏','Выходов','Полных дней','из них ×'+(+(st.settings.full_day_mult||2)),'Часов','Оплата, ֏','Такси, ֏','Итого, ֏','Не подтверждено, ֏'].map(v=>cell(v,H))];
+    people.forEach((u,i)=>{const x=sums[i];r.push([cell(nm(u)),cell(roleOf(u.role_id)?.name||''),cell(+u.salary||0,M),cell(x.n,C),cell(x.full,C),cell(x.x2,C),
+      cell(Math.round(x.h*100)/100,C),cell(x.pay,M),cell(x.taxi,M),cell(x.pay+x.taxi,BM),cell(x.pend,M)])});
+    const tot=k=>sums.reduce((a,x)=>a+k(x),0);
+    r.push([cell('Итого',B),cell(''),cell(''),cell(tot(x=>x.n),{...C,...B}),cell(tot(x=>x.full),{...C,...B}),cell(tot(x=>x.x2),{...C,...B}),cell(Math.round(tot(x=>x.h)*100)/100,{...C,...B}),
+      cell(tot(x=>x.pay),BM),cell(tot(x=>x.taxi),BM),cell(tot(x=>x.pay+x.taxi),BM),cell(tot(x=>x.pend),BM)]);
+    const ws2=XLSX.utils.aoa_to_sheet(r);ws2['!cols']=[{wch:26},{wch:15},{wch:11},{wch:9},{wch:9},{wch:9},{wch:8},{wch:11},{wch:10},{wch:12},{wch:14}];
+    // лист 3: подробно
+    const p=[['Дата','Сотрудник','Должность','Пришёл','Ушёл','Часов','Код','Множитель','Оплата, ֏','Такси, ֏','Итого, ֏','Статус'].map(v=>cell(v,H))];
+    [...days].sort((a,b)=>a.date.localeCompare(b.date)||String(nm(um.get(a.user_id)||{})).localeCompare(nm(um.get(b.user_id)||{}),'hy')).forEach(d=>{
+      const sl=d.slots[1]||d.slots[2],u=um.get(d.user_id)||{name:d.user_name};
+      p.push([cell(fmtD(d.date)),cell(nm(u)),cell([...new Set([d.slots[1],d.slots[2]].filter(Boolean).map(x=>x.role))].join(' / ')),cell(hm(d.start),C),cell(hm(d.end),C),
+        cell(Math.round(d.hours*100)/100,C),cell(dayCode(d,fh),C),cell(+sl.mult||1,C),cell(d.pay,M),cell(d.taxi,M),cell(d.total,BM),cell(d.pending?'ждёт':'подтверждено')])});
+    const ws3=XLSX.utils.aoa_to_sheet(p);ws3['!cols']=[{wch:10},{wch:26},{wch:15},{wch:8},{wch:8},{wch:7},{wch:7},{wch:10},{wch:11},{wch:10},{wch:11},{wch:13}];
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws1,'Табель');XLSX.utils.book_append_sheet(wb,ws2,'Расчёт');XLSX.utils.book_append_sheet(wb,ws3,'Подробно');
+    XLSX.writeFile(wb,`Табель ${fmtD(from)}-${fmtD(to)}.xlsx`);
+    toast('Файл скачан');
+  }catch(e){toast(e.message)}finally{btn.disabled=false;btn.textContent=old}
 }
 
 // ---------- Роли (админ) ----------
@@ -424,6 +484,7 @@ function userSheet(u){
   const roles=S.st.roles;
   const sh=sheet(`<div class="row"><h3 class="grow">${u?'Сотрудник':'Новый сотрудник'}</h3><button class="ghost" id="cls">Закрыть</button></div>
     <label class="f">Имя</label><input id="un" value="${esc(u?.name||'')}" placeholder="Имя Ф.">
+    <label class="f">Полное имя (для выгрузки)</label><input id="ulg" value="${esc(u?.legal_name||'')}" placeholder="Имя Фамилия">
     <label class="f">Логин</label><input id="ul" autocapitalize="none" autocorrect="off" value="${esc(u?.login||'')}">
     <label class="f">${u?'Новый пароль (оставьте пустым, чтобы не менять)':'Пароль'}</label><input id="up" type="text" autocomplete="new-password">
     <label class="f">Доступ</label><select id="ua">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${(u?.access||'worker')===k?'selected':''}>${v}</option>`).join('')}</select>
@@ -435,7 +496,7 @@ function userSheet(u){
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
   el.querySelector('#usv').onclick=async()=>{try{await rpc('pr_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,
       p_name:el.querySelector('#un').value,p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null,
-      p_role:el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_salary:+el.querySelector('#us').value||0,p_taxi:el.querySelector('#ut').checked});
+      p_role:el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_salary:+el.querySelector('#us').value||0,p_taxi:el.querySelector('#ut').checked,p_legal:el.querySelector('#ulg').value});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
