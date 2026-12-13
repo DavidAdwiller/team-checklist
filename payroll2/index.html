@@ -60,6 +60,33 @@ nav.tabs button.on{color:var(--acc);font-weight:600}
 .chk input{width:24px;height:24px;min-height:auto}
 .login{max-width:380px;margin:12vh auto 0;padding:0 16px}
 .tap{cursor:pointer}
+.gridwrap{overflow-x:auto;margin:6px -12px 0;padding:0 12px 6px;-webkit-overflow-scrolling:touch}
+table.gr{border-collapse:separate;border-spacing:3px;font-size:12px}
+.gr th{font-weight:600;color:var(--mut);font-size:11px;padding:2px;white-space:nowrap}
+.gr th.today{color:var(--acc)}
+.gr td{padding:0;vertical-align:top}
+.gr .nm{position:sticky;left:0;z-index:2;background:var(--bg);text-align:left;min-width:96px;max-width:110px;padding:4px 4px 4px 0;font-size:12px;line-height:1.2}
+.gr .nm .r{font-size:10px;color:var(--mut)}
+.gr .dh td{position:sticky;left:0;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);padding:10px 0 2px;text-align:left}
+.cell{border-radius:8px;padding:5px 3px;min-width:60px;min-height:42px;background:#fff;border:1px solid var(--line);line-height:1.15;text-align:center;cursor:pointer}
+.cell.ro{cursor:default}
+.cell .p{font-weight:600}
+.cell .f{font-size:10px;margin-top:2px}
+.cell.off{background:#ebeae5;color:var(--mut)}
+.c-ok,.cell.c-ok{border-color:#9fd3b3;background:var(--okbg)} .c-warn,.cell.c-warn{border-color:#f0c58a;background:var(--warnbg)}
+.c-bad,.cell.c-bad{border-color:#efb1ab;background:var(--badbg)} .c-extra,.cell.c-extra{border-color:#a9c1ea;background:var(--accbg)}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.legend span{font-size:11px;border-radius:6px;padding:2px 6px;border:1px solid var(--line)}
+.dchk{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0}
+.dchk label{flex:1;min-width:40px;text-align:center;border:1px solid var(--line);border-radius:10px;padding:6px 0;font-size:13px;background:#fff}
+.dchk input{display:none}.dchk label.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
+table.pl{width:100%;border-collapse:collapse;font-size:13px}
+.pl td,.pl th{padding:6px 4px;border-top:1px solid var(--line);text-align:right}
+.pl td:first-child,.pl th:first-child{text-align:left}
+.pl th{font-size:11px;color:var(--mut);font-weight:600;border-top:0}
+.pl tr.sub td{font-weight:700;background:#fafaf8}
+.badge{display:inline-block;font-size:10px;border-radius:6px;padding:1px 5px;background:var(--accbg);color:var(--acc);margin-left:4px;vertical-align:middle}
+.badge.w{background:var(--warnbg);color:var(--warn)}
 </style>
 </head>
 <body>
@@ -68,13 +95,15 @@ nav.tabs button.on{color:var(--acc);font-weight:600}
 <script>
 const SUPABASE_URL='https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY='sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
+const XLSX_URL='https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false}});
 const TK='pw_token';
 
-const S={token:null,st:null,tab:null,period:null,filter:'pending'};
+const S={token:null,st:null,tab:null,period:null,week:null,filter:'pending',dept:null,planMode:'week',peopleSeg:'users',lastPw:null};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Math.round(+n||0).toLocaleString('ru-RU')+' ֏';
+const num=n=>Math.round(+n||0).toLocaleString('ru-RU');
 const hrs=n=>{n=+n||0;return (Math.round(n*100)/100).toLocaleString('ru-RU')+' ч'};
 const hm=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
 const tmin=t=>{if(!t)return null;const[a,b]=t.split(':').map(Number);return a*60+b};
@@ -84,10 +113,14 @@ const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const dlabel=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()]+', '+WD[d.getDay()]};
 const addDays=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return iso(d)};
+const dshort=s=>{const d=pd(s);return d.getDate()+'.'+String(d.getMonth()+1).padStart(2,'0')};
 const ACCESS={worker:'Сотрудник',admin:'Админ'};
-const PAYTYPE={salary:'Оклад за день',waiter:'Официант (ставка − чаевые)'};
+const PAYTYPE={salary:'Оклад в месяц',waiter:'Официант (ставка за день − чаевые)'};
+const isAdmin=()=>S.st?.me.access==='admin';
+const isSenior=()=>!!S.st?.me.senior;
+const tol=()=>+(S.st?.settings.dev_minutes||15)||15;
 
-function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2200)}
+function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
 function lsGet(){try{return localStorage.getItem(TK)}catch(e){return null}}
 function lsSet(v){try{v?localStorage.setItem(TK,v):localStorage.removeItem(TK)}catch(e){}}
 
@@ -95,20 +128,26 @@ async function rpc(fn,args){
   const {data,error}=await sb.rpc(fn,args);
   if(error){
     if(/войти заново/.test(error.message)){logout(true);throw new Error('Сессия истекла, войдите снова')}
+    if(/смените пароль/.test(error.message)&&S.st){S.st.me.must_change=true;render();throw new Error(error.message)}
     throw new Error(error.message);
   }
   if(data&&data.error) throw new Error(data.error);
   return data;
 }
 
-// ---------- период 1–15 / 16–конец ----------
+// ---------- периоды ----------
 function periodOf(s){const d=pd(s);const y=d.getFullYear(),m=d.getMonth();
   if(d.getDate()<=15) return {from:iso(new Date(y,m,1)),to:iso(new Date(y,m,15))};
   return {from:iso(new Date(y,m,16)),to:iso(new Date(y,m+1,0))}}
 function shiftPeriod(p,dir){return periodOf(addDays(dir<0?p.from:p.to,dir))}
 function periodLabel(p){const a=pd(p.from),b=pd(p.to);return a.getDate()+'–'+b.getDate()+' '+MON[b.getMonth()]+(b.getFullYear()!==new Date().getFullYear()?' '+b.getFullYear():'')}
+function weekOf(s){const d=pd(s);const k=(d.getDay()+6)%7;d.setDate(d.getDate()-k);return iso(d)}
+function weekLabel(w){const a=pd(w),b=pd(addDays(w,6));return a.getDate()+(a.getMonth()!==b.getMonth()?' '+MON[a.getMonth()]:'')+' – '+b.getDate()+' '+MON[b.getMonth()]}
+function weekDates(w){return [...Array(7)].map((_,i)=>addDays(w,i))}
 function periodNav(){return `<div class="per"><button data-per="-1">‹</button><div class="lbl">${periodLabel(S.period)}</div><button data-per="1">›</button></div>`}
 function bindPeriod(){document.querySelectorAll('[data-per]').forEach(b=>b.onclick=()=>{S.period=shiftPeriod(S.period,+b.dataset.per);render()})}
+function weekNav(){return `<div class="per"><button data-wk="-7">‹</button><div class="lbl">${weekLabel(S.week)}</div><button data-wk="7">›</button></div>`}
+function bindWeek(){document.querySelectorAll('[data-wk]').forEach(b=>b.onclick=()=>{S.week=addDays(S.week,+b.dataset.wk);render()})}
 
 // ---------- расчёт (повторяет формулы базы) ----------
 function daysInMonth(ds){const d=pd(ds);return new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
@@ -119,23 +158,39 @@ function basePay(type,amount,norm,h,ds){
   return Math.round(amount*7/(w*daysInMonth(ds))*share);
 }
 function summarize(list){
-  const r={hours:0,pay:0,tips:0,pending:0,roles:{}};
-  for(const d of list){r.hours+=+d.hours;r.pay+=+d.pay;r.tips+=+d.tips;if(d.status==='pending')r.pending+=+d.pay;
-    const k=d.role_name;r.roles[k]=r.roles[k]||{hours:0,pay:0,tips:0,days:0,waiter:d.pay_type==='waiter'};
-    r.roles[k].hours+=+d.hours;r.roles[k].pay+=+d.pay;r.roles[k].tips+=+d.tips;r.roles[k].days++}
+  const r={hours:0,pay:0,tips:0,base:0,pending:0,n:list.length};
+  for(const d of list){r.hours+=+d.hours;r.pay+=+d.pay;r.tips+=+d.tips;r.base+=+d.base_pay;if(d.status==='pending')r.pending+=+d.pay}
   return r;
 }
+const roleOf=id=>S.st.roles.find(r=>r.id==id);
+const deptOf=id=>S.st.departments.find(d=>d.id==id);
 
-// ---------- вход / первый запуск ----------
+// ---------- план и факт: отклонение ----------
+// plan: {start_m,end_m,off}|undefined, fact: {start_m,end_m}|undefined
+function deviation(plan,fact,ds){
+  const t=tol(),today=S.st.today,work=plan&&!plan.off;
+  if(work&&fact){const out=[];
+    const late=fact.start_m-plan.start_m,early=plan.end_m-fact.end_m,over=fact.end_m-plan.end_m;
+    if(late>t)out.push('опоздал на '+late+' мин');
+    if(early>t)out.push('ушёл раньше на '+early+' мин');
+    if(over>t)out.push('задержался на '+over+' мин');
+    return out.length?{cls:'c-warn',text:out.join(', ')}:{cls:'c-ok',text:''}}
+  if(work&&!fact)return ds<today?{cls:'c-bad',text:'по графику работал, смены нет'}:{cls:'',text:''};
+  if(!work&&fact)return {cls:'c-extra',text:plan?.off?'вышел в выходной':'вышел вне графика'};
+  return {cls:'',text:''};
+}
+const planText=p=>!p?'':p.off?'Вых.':hm(p.start_m)+'–'+hm(p.end_m);
+
+// ---------- вход / первый запуск / смена пароля ----------
 function renderLogin(err){
   $('#app').innerHTML=`<div class="login">
     <h1 style="margin:0 0 4px">Зарплаты</h1><div class="mut">Войдите под своим логином</div>
     ${err?`<div class="err">${esc(err)}</div>`:''}
-    <label class="f">Логин</label><input id="lg" autocomplete="username" autocapitalize="none" autocorrect="off">
+    <label class="f">Логин</label><input id="lg" autocomplete="username" autocapitalize="none" autocorrect="off" placeholder="имя.фамилия">
     <label class="f">Пароль</label><input id="pw" type="password" autocomplete="current-password">
     <button class="pri wide" id="go" style="margin-top:16px">Войти</button></div>`;
-  const go=async()=>{const b=$('#go');b.disabled=true;
-    try{const d=await rpc('pw_login',{p_login:$('#lg').value,p_password:$('#pw').value});enter(d)}catch(e){renderLogin(e.message)}};
+  const go=async()=>{const b=$('#go');b.disabled=true;const pw=$('#pw').value;
+    try{const d=await rpc('pw_login',{p_login:$('#lg').value,p_password:pw});S.lastPw=pw;enter(d)}catch(e){renderLogin(e.message)}};
   $('#go').onclick=go;$('#pw').onkeydown=e=>{if(e.key==='Enter')go()};
 }
 function renderSetup(err){
@@ -149,19 +204,38 @@ function renderSetup(err){
   $('#go').onclick=async()=>{$('#go').disabled=true;
     try{enter(await rpc('pw_setup',{p_login:$('#sl').value,p_name:$('#sn').value,p_password:$('#sp').value}))}catch(e){renderSetup(e.message)}};
 }
+function renderForceChange(err){
+  const known=!!S.lastPw;
+  $('#app').innerHTML=`<div class="login">
+    <h1 style="margin:0 0 4px">Придумайте пароль</h1><div class="mut">${esc(S.st.me.name)}, это первый вход. Задайте свой пароль — дальше входите с ним.</div>
+    ${err?`<div class="err">${esc(err)}</div>`:''}
+    ${known?'':`<label class="f">Текущий пароль</label><input id="po" type="password" autocomplete="current-password">`}
+    <label class="f">Новый пароль (не короче 4 символов)</label><input id="pn" type="password" autocomplete="new-password">
+    <label class="f">Повторите новый пароль</label><input id="pn2" type="password" autocomplete="new-password">
+    <button class="pri wide" id="go" style="margin-top:16px">Сохранить и продолжить</button>
+    <button class="ghost wide" id="out" style="margin-top:8px">Выйти</button></div>`;
+  $('#out').onclick=()=>logout();
+  $('#go').onclick=async()=>{const a=$('#pn').value,b=$('#pn2').value;if(a!==b)return renderForceChange('Пароли не совпадают');
+    $('#go').disabled=true;
+    try{await rpc('pw_change_pw',{p_token:S.token,p_old:known?S.lastPw:$('#po').value,p_new:a});S.lastPw=null;await refreshState();toast('Пароль сохранён');render()}
+    catch(e){renderForceChange(e.message)}};
+}
 function enter(d){S.token=d.token;lsSet(d.token);setState(d.state);S.tab=null;render()}
-function logout(silent){if(S.token&&!silent)sb.rpc('pw_logout',{p_token:S.token});S.token=null;S.st=null;lsSet(null);renderLogin()}
-function setState(d){S.st=d;if(!S.period)S.period=periodOf(d.today)}
+function logout(silent){if(S.token&&!silent)sb.rpc('pw_logout',{p_token:S.token});S.token=null;S.st=null;S.lastPw=null;lsSet(null);renderLogin()}
+function setState(d){S.st=d;if(!S.period)S.period=periodOf(d.today);if(!S.week)S.week=weekOf(d.today)}
 async function refreshState(){setState(await rpc('pw_state',{p_token:S.token}))}
 
 // ---------- каркас ----------
-function tabsFor(a){
-  if(a==='worker')return[['today','🕘','Сегодня'],['mine','📋','Мои дни']];
-  return[['days','✅','Дни'],['pay','💰','Зарплаты'],['roles','🏷️','Должности'],['people','👥','Люди']];
+function tabsFor(){
+  if(isAdmin())return[['days','✅','Дни'],['sched','🗓️','График'],['plan','📊','План'],['pay','💰','Зарплаты'],['people','👥','Люди']];
+  const t=[['today','🕘','Сегодня'],['mine','📋','Мои дни']];
+  if(isSenior())t.push(['sched','🗓️','График']);
+  return t;
 }
 function render(){
   if(!S.st)return renderLogin();
-  const tabs=tabsFor(S.st.me.access);if(!S.tab||!tabs.some(t=>t[0]===S.tab))S.tab=tabs[0][0];
+  if(S.st.me.must_change)return renderForceChange();
+  const tabs=tabsFor();if(!S.tab||!tabs.some(t=>t[0]===S.tab))S.tab=tabs[0][0];
   const title=tabs.find(t=>t[0]===S.tab)[2];
   $('#app').innerHTML=`<header class="top"><div class="row"><h1>${title}</h1>
       <span class="small mut">${esc(S.st.me.name)}</span><button class="ghost" id="menu">⋯</button></div></header>
@@ -169,7 +243,7 @@ function render(){
     <nav class="tabs"><div class="in">${tabs.map(t=>`<button data-tab="${t[0]}" class="${t[0]===S.tab?'on':''}"><span class="ic">${t[1]}</span>${t[2]}</button>`).join('')}</div></nav>`;
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;render()});
   $('#menu').onclick=openMenu;
-  const fn={today:viewToday,mine:viewMine,days:viewDays,pay:viewPay,roles:viewRoles,people:viewPeople}[S.tab];
+  const fn={today:viewToday,mine:viewMine,days:viewDays,sched:viewSched,plan:viewPlan,pay:viewPay,people:viewPeople}[S.tab];
   fn().catch(e=>{$('#main').innerHTML=`<div class="err">${esc(e.message)}</div>`});
 }
 
@@ -181,38 +255,36 @@ function timePick(id,val){
   const o=(arr,cur)=>`<option value="">--</option>`+arr.map(x=>`<option ${x===cur?'selected':''}>${x}</option>`).join('');
   return `<div class="tp"><select id="${id}_h" aria-label="Часы">${o(hs,h)}</select><span>:</span><select id="${id}_m" aria-label="Минуты">${o(ms,m)}</select></div>`;
 }
-function timeVal(id){const h=$('#'+id+'_h').value,m=$('#'+id+'_m').value;if(h===''&&m==='')return '';return (h||'00')+':'+(m||'00')}
-function bindTime(id,cb){const hs=$('#'+id+'_h'),ms=$('#'+id+'_m');
-  hs.onchange=()=>{if(hs.value!==''&&ms.value==='')ms.value='00';cb(timeVal(id))};ms.onchange=()=>{if(ms.value!==''&&hs.value==='')return;cb(timeVal(id))}}
+function timeVal(id,root){const q=s=>(root||document).querySelector(s);const h=q('#'+id+'_h').value,m=q('#'+id+'_m').value;if(h===''&&m==='')return '';return (h||'00')+':'+(m||'00')}
+function bindTime(id,cb,root){const q=s=>(root||document).querySelector(s);const hs=q('#'+id+'_h'),ms=q('#'+id+'_m');
+  hs.onchange=()=>{if(hs.value!==''&&ms.value==='')ms.value='00';cb(timeVal(id,root))};ms.onchange=()=>{if(ms.value!==''&&hs.value==='')return;cb(timeVal(id,root))}}
+
+function sheet(html){const bg=document.createElement('div');bg.className='sheet-bg';
+  bg.innerHTML=`<div class="sheet">${html}</div>`;bg.onclick=e=>{if(e.target===bg)bg.remove()};document.body.appendChild(bg);
+  return {el:bg.querySelector('.sheet'),close:()=>bg.remove()}}
 
 // ---------- форма дня ----------
-// ctx: {user:{id,name}, date, day (запись или null), readonly}
+// ctx: {user:{id,name,role_name,pay_type,rate}, date, day (или null), plan (или null), readonly}
 function dayForm(el,ctx,onSaved){
-  const st=S.st, normSet=+(st.settings.norm_hours||8)||8, d=ctx.day;
-  const roles=st.roles.filter(r=>r.active);
-  let start=d?hm(d.start_m):'', end=d?hm(d.end_m):'', role=d?.role_id??st.last_role??'', tips=d?String(d.tips):'';
-  if(!d&&ctx.user.id!==st.me.id)role='';
-  const roleInfo=rid=>{
-    if(d&&d.role_id==rid)return{type:d.pay_type,amount:+d.amount,norm:+d.norm_hours,name:d.role_name};
-    const r=st.roles.find(x=>x.id==rid);return r?{type:r.pay_type,amount:+r.amount,norm:normSet,name:r.name}:null};
+  const st=S.st, normSet=+(st.settings.norm_hours||8)||8, d=ctx.day, u=ctx.user, plan=ctx.plan&&!ctx.plan.off?ctx.plan:null;
+  let start=d?hm(d.start_m):'', end=d?hm(d.end_m):'', tips=d?String(d.tips):'';
+  const info=d?{type:d.pay_type,amount:+d.amount,norm:+d.norm_hours}:{type:u.pay_type,amount:+u.rate||0,norm:normSet};
+  const isW=info.type==='waiter';
   const draw=()=>{
     let s=tmin(start),e=tmin(end),H=0;
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
-    const info=role?roleInfo(role):null, isW=info?.type==='waiter';
-    const base=info&&H?basePay(info.type,info.amount,info.norm,H,ctx.date):0;
+    const base=H?basePay(info.type,info.amount,info.norm,H,ctx.date):0;
     const t=isW?Math.max(+tips||0,0):0, pay=Math.max(base-t,0);
-    const ok=H>0&&H<=20&&info&&info.amount>0;
-    const opts=`<option value="">— должность —</option>`+roles.map(r=>`<option value="${r.id}" ${r.id==role?'selected':''}>${esc(r.name)}</option>`).join('')
-      +(role&&!roles.some(r=>r.id==role)&&d?`<option value="${d.role_id}" selected>${esc(d.role_name)}</option>`:'');
+    const ok=H>0&&H<=20&&info.amount>0&&u.pay_type;
     let calc='';
-    if(H>0&&info){
+    if(H>0){
       const short=H<info.norm;
       calc=`<div class="slot">
         <div class="row"><div class="grow t">${hm(s)}–${hm(e)}</div><div class="b">${hrs(H)}</div></div>
         ${isW?`<div class="line small"><div>Ставка за день${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>
                <div class="line small"><div>Чаевые</div><div>− ${money(t)}</div></div>`
-             :`<div class="line small"><div>Ставка дня (оклад ${money(info.amount)})${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>`}
-        ${info.amount>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Для этой должности не задан оклад</div>`}
+             :`<div class="line small"><div>Ставка дня${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>`}
+        ${info.amount>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Ставка не задана — обратитесь к админу</div>`}
         ${H>20?`<div class="small" style="color:var(--bad);margin-top:4px">Больше 20 часов — проверьте время</div>`:''}
       </div>
       <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">${isW?'От заведения':'К оплате за день'}</div><div class="total">${money(pay)}</div>
@@ -220,41 +292,43 @@ function dayForm(el,ctx,onSaved){
         ${isW&&t>=base&&base>0?`<div class="small" style="color:var(--warn)">Чаевых больше ставки — от заведения 0</div>`:''}</div></div>`;
     }else if(!ctx.readonly)calc=`<div class="mut small" style="margin-top:10px">Укажите, во сколько пришли и ушли.</div>`;
     el.innerHTML=`
-      ${ctx.readonly?`<div class="big">${hm(d.start_m)}–${hm(d.end_m)}</div><div class="mut">${esc(d.role_name)}</div>`:
-       `<div class="two"><div><label class="f">Пришёл</label>${timePick('fs',start)}</div><div><label class="f">Ушёл</label>${timePick('fe',end)}</div></div>
-        <label class="f">Кем работал</label><select id="frole">${opts}</select>
+      <div class="mut small" style="margin-top:6px">${esc(u.role_name||'Должность не назначена')}${ctx.plan?` · по графику: <b>${planText(ctx.plan)}</b>`:''}</div>
+      ${ctx.readonly?`<div class="big">${hm(d.start_m)}–${hm(d.end_m)}</div>`:
+       `${plan&&!d?`<button class="wide" id="fplan" style="margin-top:10px">Как в графике: ${planText(plan)}</button>`:''}
+        <div class="two"><div><label class="f">Пришёл</label>${timePick('fs',start)}</div><div><label class="f">Ушёл</label>${timePick('fe',end)}</div></div>
         ${isW?`<label class="f">Чаевые за день, ֏</label><input id="ftips" type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(tips)}">`:''}`}
       ${calc}
       <div id="ferr"></div>
       ${ctx.readonly?'':`<button class="pri wide" id="fsave" style="margin-top:14px" ${ok?'':'disabled'}>${d?'Сохранить изменения':'Сохранить'}</button>
         ${d?`<button class="ghost danger wide" id="fdel" style="margin-top:6px">Удалить день</button>`:''}`}`;
     if(ctx.readonly)return;
-    bindTime('fs',v=>{start=v;draw()});bindTime('fe',v=>{end=v;draw()});
-    $('#frole').onchange=x=>{role=x.target.value;draw()};
-    const ti=$('#ftips');if(ti){ti.oninput=x=>{tips=x.target.value;const c=ti.selectionStart;draw();const n=$('#ftips');n.focus();try{n.setSelectionRange(c,c)}catch(e){}}}
-    const save=$('#fsave');if(save)save.onclick=async()=>{save.disabled=true;
-      try{await rpc('pw_save_day',{p_token:S.token,p_user_id:ctx.user.id,p_date:ctx.date,p_start:start,p_end:end,p_role_id:+role,p_tips:isW?(+tips||0):0});
-        toast('Сохранено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`;save.disabled=false}};
-    const del=$('#fdel');if(del)del.onclick=async()=>{if(!confirm('Удалить этот день?'))return;
-      try{await rpc('pw_delete_day',{p_token:S.token,p_user_id:ctx.user.id,p_date:ctx.date});toast('Удалено');onSaved()}catch(e){$('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+    bindTime('fs',v=>{start=v;draw()},el);bindTime('fe',v=>{end=v;draw()},el);
+    const fp=el.querySelector('#fplan');if(fp)fp.onclick=()=>{start=hm(plan.start_m);end=hm(plan.end_m);draw()};
+    const ti=el.querySelector('#ftips');if(ti){ti.oninput=x=>{tips=x.target.value;const c=ti.selectionStart;draw();const n=el.querySelector('#ftips');n.focus();try{n.setSelectionRange(c,c)}catch(e){}}}
+    const save=el.querySelector('#fsave');if(save)save.onclick=async()=>{save.disabled=true;
+      try{await rpc('pw_save_day',{p_token:S.token,p_user_id:u.id,p_date:ctx.date,p_start:start,p_end:end,p_tips:isW?(+tips||0):0});
+        toast('Сохранено');onSaved()}catch(e){el.querySelector('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`;save.disabled=false}};
+    const del=el.querySelector('#fdel');if(del)del.onclick=async()=>{if(!confirm('Удалить этот день?'))return;
+      try{await rpc('pw_delete_day',{p_token:S.token,p_user_id:u.id,p_date:ctx.date});toast('Удалено');onSaved()}catch(e){el.querySelector('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
   };
   draw();
 }
 
-function sheet(html){const bg=document.createElement('div');bg.className='sheet-bg';
-  bg.innerHTML=`<div class="sheet">${html}</div>`;bg.onclick=e=>{if(e.target===bg)bg.remove()};document.body.appendChild(bg);
-  return {el:bg.querySelector('.sheet'),close:()=>bg.remove()}}
-
 // ---------- Сегодня (сотрудник) ----------
 async function viewToday(){
-  const st=S.st,today=st.today;
-  const list=await rpc('pw_days',{p_token:S.token,p_from:today,p_to:today,p_user_id:st.me.id});
+  const st=S.st,today=st.today,wk=weekOf(today),wd=weekDates(wk);
+  const [list,sc]=await Promise.all([rpc('pw_days',{p_token:S.token,p_from:today,p_to:today,p_user_id:st.me.id}),
+    rpc('pw_schedule',{p_token:S.token,p_from:wk,p_to:addDays(wk,6),p_dept_id:null})]);
   const day=list[0]||null, locked=day&&day.status==='confirmed';
+  const pm=new Map(sc.plan.filter(p=>p.user_id===st.me.id).map(p=>[p.work_date,p]));
   $('#main').innerHTML=`<div class="card"><div class="row"><div class="grow"><div class="mut small">Сегодня</div><div class="b" style="font-size:20px">${dlabel(today)}</div></div>
     ${day?`<span class="pill ${day.status}">${locked?'Подтверждено':'Ждёт подтверждения'}</span>`:''}</div>
     <div id="form"></div></div>
-    ${locked?'<div class="mut small" style="padding:0 6px">День подтверждён. Изменить может только админ.</div>':''}`;
-  dayForm($('#form'),{user:st.me,date:today,day,readonly:locked},async()=>{await refreshState();render()});
+    ${locked?'<div class="mut small" style="padding:0 6px">День подтверждён. Изменить может только админ.</div>':''}
+    <div class="h2">Мой график на неделю</div><div class="card">${wd.map(ds=>{const p=pm.get(ds);
+      return `<div class="line small"><div class="${ds===today?'b':''}">${dlabel(ds)}</div><div class="${p&&!p.off?'b':'mut'}">${p?planText(p).replace('Вых.','выходной'):'—'}</div></div>`}).join('')}</div>`;
+  dayForm($('#form'),{user:{id:st.me.id,name:st.me.name,role_name:st.me.role_name,pay_type:st.me.pay_type,rate:st.me.rate},
+    date:today,day,plan:pm.get(today)||st.my_plan,readonly:locked},async()=>{await refreshState();render()});
 }
 
 // ---------- карточки ----------
@@ -270,18 +344,14 @@ function dayCard(d,showName,actions){
     ${w?`<div class="mut small right">всего с чаевыми ${money(+d.pay+(+d.tips))}</div>`:''}
     ${actions&&d.status==='pending'?`<button class="okb wide sm" data-confirm="${d.id}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
 }
-function roleLines(roles){
-  return Object.entries(roles).map(([k,v])=>`<div class="line small"><div>${esc(k)} <span class="mut">${hrs(v.hours)} · ${v.days} дн.${v.waiter?` · чаевые ${money(v.tips)}`:''}</span></div><div>${money(v.pay)}</div></div>`).join('');
-}
 
-// ---------- Мои дни (сотрудник) ----------
+// ---------- Мои дни ----------
 async function viewMine(){
   const list=await rpc('pw_days',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user_id:S.st.me.id});
   const s=summarize(list);
   $('#main').innerHTML=periodNav()+`<div class="card"><div class="mut small">К выплате за период</div><div class="big">${money(s.pay)}</div>
       <div class="mut small">${hrs(s.hours)} · ${list.length} дн.${s.tips?` · чаевые ${money(s.tips)} · всего с чаевыми ${money(s.pay+s.tips)}`:''}</div>
-      ${s.pending?`<div class="small" style="color:var(--warn);margin-top:4px">Из них ждёт подтверждения: ${money(s.pending)}</div>`:''}
-      ${list.length?`<div style="margin-top:10px">${roleLines(s.roles)}</div>`:''}</div>
+      ${s.pending?`<div class="small" style="color:var(--warn);margin-top:4px">Из них ждёт подтверждения: ${money(s.pending)}</div>`:''}</div>
     <div class="h2">По дням</div>`+(list.length?list.map(d=>dayCard(d,false)).join(''):'<div class="empty">Дней нет</div>');
   bindPeriod();
 }
@@ -304,17 +374,21 @@ async function viewDays(){
     try{await rpc('pw_confirm',{p_token:S.token,p_ids:[+b.dataset.confirm]});toast('Подтверждено');render()}catch(er){toast(er.message);b.disabled=false}});
   $('#confAll').onclick=async()=>{if(!confirm(`Подтвердить ${pend.length} дн.?`))return;
     try{await rpc('pw_confirm',{p_token:S.token,p_ids:pend.map(d=>d.id)});toast('Подтверждено');render()}catch(e){toast(e.message)}};
-  document.querySelectorAll('[data-day]').forEach(c=>c.onclick=()=>{const d=all.find(x=>x.id==c.dataset.day);openDayEditor({id:d.user_id,name:d.user_name},d.work_date,d)});
+  document.querySelectorAll('[data-day]').forEach(c=>c.onclick=()=>{const d=all.find(x=>x.id==c.dataset.day);openDayEditor(d.user_id,d.work_date,d)});
   $('#addDay').onclick=openAddDay;
 }
-function openDayEditor(user,date,day){
-  const sh=sheet(`<div class="row"><h3 class="grow">${esc(user.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+function userCtx(uid){const u=(S.st.users||[]).find(x=>x.id===uid)||{id:uid};const r=roleOf(u.role_id);
+  return {id:uid,name:u.name,role_name:r?.name,pay_type:r?.pay_type,rate:(+u.rate||0)||(+r?.amount||0)}}
+async function openDayEditor(uid,date,day){
+  const sc=await rpc('pw_schedule',{p_token:S.token,p_from:date,p_to:date,p_dept_id:null});
+  const plan=sc.plan.find(p=>p.user_id===uid)||null, u=userCtx(uid);
+  const sh=sheet(`<div class="row"><h3 class="grow">${esc(u.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
     <div class="mut">${dlabel(date)}</div><div id="sf"></div>`);
   sh.el.querySelector('#cls').onclick=sh.close;
-  dayForm(sh.el.querySelector('#sf'),{user,date,day},()=>{sh.close();render()});
+  dayForm(sh.el.querySelector('#sf'),{user:u,date,day,plan},()=>{sh.close();render()});
 }
 function openAddDay(){
-  const users=(S.st.users||[]).filter(u=>u.active&&u.access==='worker');
+  const users=(S.st.users||[]).filter(u=>u.active&&u.access==='worker').sort((a,b)=>a.name.localeCompare(b.name,'hy'));
   if(!users.length)return toast('Сначала добавьте сотрудников');
   const sh=sheet(`<div class="row"><h3 class="grow">Внести день</h3><button class="ghost" id="cls">Закрыть</button></div>
     <label class="f">Сотрудник</label><select id="au">${users.map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
@@ -323,98 +397,304 @@ function openAddDay(){
   sh.el.querySelector('#cls').onclick=sh.close;
   sh.el.querySelector('#anext').onclick=async()=>{const uid=+sh.el.querySelector('#au').value,dt=sh.el.querySelector('#ad').value;if(!uid||!dt)return;
     const list=await rpc('pw_days',{p_token:S.token,p_from:dt,p_to:dt,p_user_id:uid});
-    sh.close();openDayEditor({id:uid,name:users.find(u=>u.id===uid).name},dt,list[0]||null)};
+    sh.close();openDayEditor(uid,dt,list[0]||null)};
+}
+
+// ---------- График ----------
+async function viewSched(){
+  const st=S.st,admin=isAdmin();
+  const depts=admin?st.departments:st.departments.filter(d=>d.id===st.me.dept_id);
+  if(!S.dept||!depts.some(d=>d.id===S.dept))S.dept=depts[0]?.id;
+  if(!S.dept){$('#main').innerHTML='<div class="empty">Нет подразделений</div>';return}
+  const wd=weekDates(S.week);
+  const sc=await rpc('pw_schedule',{p_token:S.token,p_from:wd[0],p_to:wd[6],p_dept_id:S.dept});
+  const pm=new Map(sc.plan.map(p=>[p.user_id+'|'+p.work_date,p])),fm=new Map(sc.fact.map(f=>[f.user_id+'|'+f.work_date,f]));
+  const devs=[];
+  const rows=sc.users.map(u=>`<tr><td class="nm"><div>${esc(u.name)}</div><div class="r">${esc(u.role_name)}${u.senior?' · ст.':''}</div></td>`+
+    wd.map(ds=>{const k=u.id+'|'+ds,p=pm.get(k),f=fm.get(k),dv=deviation(p,f,ds);
+      if(dv.text)devs.push({u,ds,p,f,dv});
+      return `<td><div class="cell ${p?.off?'off':''} ${dv.cls}" data-c="${u.id}|${ds}"><div class="p">${planText(p)||'<span class="mut">—</span>'}</div>
+        ${f?`<div class="f">${hm(f.start_m)}–${hm(f.end_m)}</div>`:''}</div></td>`}).join('')+'</tr>').join('');
+  const tp=wd.reduce((a,ds)=>a+sc.users.filter(u=>{const p=pm.get(u.id+'|'+ds);return p&&!p.off}).length,0);
+  $('#main').innerHTML=(admin&&depts.length>1?`<select id="dsel" style="margin-top:8px">${depts.map(d=>`<option value="${d.id}" ${d.id===S.dept?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`:
+      `<div class="b" style="margin:10px 4px 0">${esc(deptOf(S.dept)?.name||'')}</div>`)+
+    weekNav()+
+    `<div class="two"><button id="copyWk">Скопировать прошлую неделю</button><button id="clrWk" class="danger">Очистить неделю</button></div>
+    <div class="legend"><span class="c-ok">совпало</span><span class="c-warn">отклонение > ${tol()} мин</span><span class="c-bad">не вышел</span><span class="c-extra">вне графика</span></div>
+    <div class="mut small">Сверху — план, снизу — факт. Нажмите на клетку, чтобы изменить план. Смен по графику: ${tp}.</div>
+    ${sc.users.length?`<div class="gridwrap"><table class="gr"><tr><th class="nm"></th>${wd.map(ds=>`<th class="${ds===st.today?'today':''}">${WD[pd(ds).getDay()]}<br>${dshort(ds)}</th>`).join('')}</tr>${rows}</table></div>`
+      :'<div class="empty">В подразделении нет сотрудников</div>'}
+    <div class="h2">Отклонения за неделю (${devs.length})</div>
+    ${devs.length?`<div class="card">${devs.sort((a,b)=>a.ds.localeCompare(b.ds)).map(x=>`<div class="line small"><div><b>${esc(x.u.name)}</b> · ${dlabel(x.ds)}<div class="mut">план ${planText(x.p)||'—'} · факт ${x.f?hm(x.f.start_m)+'–'+hm(x.f.end_m):'—'}</div></div><div class="right" style="color:${x.dv.cls==='c-bad'?'var(--bad)':x.dv.cls==='c-extra'?'var(--acc)':'var(--warn)'}">${esc(x.dv.text)}</div></div>`).join('')}</div>`
+      :'<div class="empty">Отклонений нет</div>'}`;
+  bindWeek();
+  const ds=$('#dsel');if(ds)ds.onchange=()=>{S.dept=+ds.value;render()};
+  document.querySelectorAll('[data-c]').forEach(c=>c.onclick=()=>{const[uid,d]=c.dataset.c.split('|');const u=sc.users.find(x=>x.id==uid);
+    openCell(u,d,pm.get(uid+'|'+d),fm.get(uid+'|'+d),wd)});
+  $('#copyWk').onclick=async()=>{
+    const prev=weekDates(addDays(S.week,-7));
+    const ps=await rpc('pw_schedule',{p_token:S.token,p_from:prev[0],p_to:prev[6],p_dept_id:S.dept});
+    if(!ps.plan.length)return toast('На прошлой неделе графика нет');
+    if(sc.plan.length&&!confirm('На этой неделе уже есть график. Заменить его прошлой неделей?'))return;
+    const ids=new Set(sc.users.map(u=>u.id)),items=[];
+    sc.users.forEach(u=>prev.forEach((pdte,i)=>{const p=ps.plan.find(x=>x.user_id===u.id&&x.work_date===pdte);
+      items.push(p?(p.off?{user_id:u.id,date:wd[i],off:true}:{user_id:u.id,date:wd[i],start:hm(p.start_m),end:hm(p.end_m)}):{user_id:u.id,date:wd[i]})}));
+    try{await rpc('pw_schedule_save',{p_token:S.token,p_items:items.filter(x=>ids.has(x.user_id))});toast('Скопировано');render()}catch(e){toast(e.message)}};
+  $('#clrWk').onclick=async()=>{if(!sc.plan.length)return;if(!confirm('Очистить график этой недели для всего подразделения?'))return;
+    const items=[];sc.users.forEach(u=>wd.forEach(d=>items.push({user_id:u.id,date:d})));
+    try{await rpc('pw_schedule_save',{p_token:S.token,p_items:items});toast('Очищено');render()}catch(e){toast(e.message)}};
+}
+function openCell(u,ds,p,f,wd){
+  const dv=deviation(p,f,ds);
+  const last=S.lastCell||{start:'10:00',end:'18:00'};
+  const st0=p&&!p.off?hm(p.start_m):last.start, en0=p&&!p.off?hm(p.end_m):last.end;
+  const sh=sheet(`<div class="row"><h3 class="grow">${esc(u.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <div class="mut">${dlabel(ds)} · ${esc(u.role_name)}</div>
+    ${f?`<div class="slot ${dv.cls}"><div class="small">Факт: <b>${hm(f.start_m)}–${hm(f.end_m)}</b> · ${hrs(f.hours)}${dv.text?' · '+esc(dv.text):''}</div></div>`:''}
+    <div class="two"><div><label class="f">Начало</label>${timePick('cs',st0)}</div><div><label class="f">Конец</label>${timePick('ce',en0)}</div></div>
+    <label class="f">Применить и к другим дням этой недели</label>
+    <div class="dchk">${wd.map(d=>`<label class="${d===ds?'on':''}"><input type="checkbox" value="${d}" ${d===ds?'checked':''}>${WD[pd(d).getDay()]}</label>`).join('')}</div>
+    <div id="ce"></div>
+    <button class="pri wide" id="csv" style="margin-top:8px">Сохранить смену</button>
+    <div class="two" style="margin-top:8px"><button id="coff">Выходной</button><button id="cclr" class="danger">Очистить</button></div>`);
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;
+  el.querySelectorAll('.dchk input').forEach(i=>i.onchange=()=>i.parentNode.classList.toggle('on',i.checked));
+  bindTime('cs',()=>{},el);bindTime('ce',()=>{},el);
+  const days=()=>[...el.querySelectorAll('.dchk input:checked')].map(i=>i.value);
+  const send=async items=>{try{await rpc('pw_schedule_save',{p_token:S.token,p_items:items});sh.close();toast('Сохранено');render()}
+    catch(e){el.querySelector('#ce').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+  el.querySelector('#csv').onclick=()=>{const s=timeVal('cs',el),e=timeVal('ce',el);if(!s||!e)return;S.lastCell={start:s,end:e};
+    send(days().map(d=>({user_id:u.id,date:d,start:s,end:e})))};
+  el.querySelector('#coff').onclick=()=>send(days().map(d=>({user_id:u.id,date:d,off:true})));
+  el.querySelector('#cclr').onclick=()=>send(days().map(d=>({user_id:u.id,date:d})));
+}
+
+// ---------- План зарплаты (админ) ----------
+async function viewPlan(){
+  const wk=S.planMode==='week', from=wk?S.week:S.period.from, to=wk?addDays(S.week,6):S.period.to;
+  const rows=await rpc('pw_plan',{p_token:S.token,p_from:from,p_to:to});
+  const groups=[];rows.forEach(r=>{let g=groups.find(x=>x.id===r.dept_id);if(!g)groups.push(g={id:r.dept_id,name:r.dept_name,rows:[]});g.rows.push(r)});
+  const tot=k=>rows.reduce((a,r)=>a+(+r[k]||0),0);
+  const noRate=rows.filter(r=>!(+r.rate>0)&&+r.plan_days>0);
+  $('#main').innerHTML=`<div class="seg"><button data-pm="week" class="${wk?'on':''}">Неделя</button><button data-pm="period" class="${wk?'':'on'}">Период выплаты</button></div>`+
+    (wk?weekNav():periodNav())+
+    `<div class="card"><div class="mut small">По графику придётся заплатить</div><div class="big">${money(tot('plan_pay'))}</div>
+      <div class="mut small">${num(tot('plan_days'))} смен · ${hrs(tot('plan_hours'))}</div>
+      <div class="line small" style="margin-top:8px"><div>Уже внесено по факту</div><div class="b">${money(tot('fact_pay'))}</div></div>
+      <div class="mut small" style="margin-top:6px">Официанты в плане считаются по полной ставке, без вычета чаевых — это максимум.</div>
+      ${noRate.length?`<div class="small" style="color:var(--bad);margin-top:6px">Не задана ставка: ${noRate.map(r=>esc(r.name)).join(', ')}</div>`:''}</div>`+
+    groups.map(g=>{const s=k=>g.rows.reduce((a,r)=>a+(+r[k]||0),0);
+      return `<div class="h2">${esc(g.name)}</div><div class="card" style="padding:8px 10px"><table class="pl">
+        <tr><th>Сотрудник</th><th>Смен</th><th>План</th><th>Факт</th></tr>
+        ${g.rows.map(r=>`<tr><td>${esc(r.name)}<div class="mut small">${esc(r.role_name)}${+r.rate>0?'':' · <span style="color:var(--bad)">нет ставки</span>'}</div></td>
+          <td>${r.plan_days}<div class="mut small">${hrs(r.plan_hours)}</div></td><td>${num(r.plan_pay)}</td><td>${num(r.fact_pay)}</td></tr>`).join('')}
+        <tr class="sub"><td>Итого</td><td>${s('plan_days')}</td><td>${num(s('plan_pay'))}</td><td>${num(s('fact_pay'))}</td></tr></table></div>`}).join('');
+  document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{S.planMode=b.dataset.pm;render()});
+  bindWeek();bindPeriod();
 }
 
 // ---------- Зарплаты (админ) ----------
 async function viewPay(){
   const list=await rpc('pw_days',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user_id:null});
-  const by={};list.forEach(d=>(by[d.user_id]=by[d.user_id]||{name:d.user_name,list:[]}).list.push(d));
-  const rows=Object.entries(by).map(([id,v])=>({id,name:v.name,s:summarize(v.list),n:v.list.length})).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  const by={};list.forEach(d=>(by[d.user_id]=by[d.user_id]||{name:d.user_name,dept:d.dept_name||'Без подразделения',list:[]}).list.push(d));
+  const rows=Object.entries(by).map(([id,v])=>({id,name:v.name,dept:v.dept,s:summarize(v.list)}));
+  const depts=[...new Set(rows.map(r=>r.dept))];
   const all=summarize(list);
+  const mp=pd(S.period.from), mFrom=iso(new Date(mp.getFullYear(),mp.getMonth(),1)), mTo=iso(new Date(mp.getFullYear(),mp.getMonth()+1,0));
   $('#main').innerHTML=periodNav()+
     `<div class="card"><div class="mut small">Всего к выплате за период</div><div class="big">${money(all.pay)}</div>
       <div class="mut small">${hrs(all.hours)}${all.tips?` · чаевые официантов ${money(all.tips)}`:''}</div>
-      ${all.pending?`<div class="small" style="color:var(--warn);margin-top:4px">Не подтверждено: ${money(all.pending)}</div>`:''}</div>`+
-    (rows.length?rows.map(r=>`<div class="card tap" data-u="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
-        <div class="mut small">${hrs(r.s.hours)} · ${r.n} дн.${r.s.tips?' · чаевые '+money(r.s.tips):''}</div></div>
+      ${all.pending?`<div class="small" style="color:var(--warn);margin-top:4px">Не подтверждено: ${money(all.pending)}</div>`:''}</div>
+    <div class="two"><button id="xP">⬇ Excel за период</button><button id="xM">⬇ Excel за месяц</button></div>`+
+    (rows.length?depts.map(dn=>`<div class="h2">${esc(dn)}</div>`+rows.filter(r=>r.dept===dn).sort((a,b)=>a.name.localeCompare(b.name,'hy')).map(r=>`<div class="card tap" data-u="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
+        <div class="mut small">${hrs(r.s.hours)} · ${r.s.n} дн.${r.s.tips?' · чаевые '+money(r.s.tips):''}</div></div>
         <div class="right"><div class="b" style="font-size:18px">${money(r.s.pay)}</div>${r.s.pending?`<div class="small" style="color:var(--warn)">ждёт ${money(r.s.pending)}</div>`:''}</div></div>
-        <div class="det" hidden style="margin-top:8px">${roleLines(r.s.roles)}
-          ${r.s.tips?`<div class="line small"><div>Всего с чаевыми</div><div>${money(r.s.pay+r.s.tips)}</div></div>`:''}</div></div>`).join('')
+        <div class="det" hidden style="margin-top:8px"><div class="line small"><div>Начислено</div><div>${money(r.s.base)}</div></div>
+          ${r.s.tips?`<div class="line small"><div>Чаевые</div><div>− ${money(r.s.tips)}</div></div><div class="line small"><div>Всего с чаевыми</div><div>${money(r.s.pay+r.s.tips)}</div></div>`:''}</div></div>`).join('')).join('')
       :'<div class="empty">За период ничего нет</div>');
   bindPeriod();
   document.querySelectorAll('[data-u]').forEach(c=>c.onclick=()=>{const d=c.querySelector('.det');d.hidden=!d.hidden});
+  $('#xP').onclick=()=>exportXlsx(S.period.from,S.period.to,$('#xP'));
+  $('#xM').onclick=()=>exportXlsx(mFrom,mTo,$('#xM'));
 }
 
-// ---------- Должности и настройки (админ) ----------
-async function viewRoles(){
-  await refreshState();const st=S.st,ss=st.settings;
-  $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая должность</button>`+
-    (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
-      <div class="mut small">${r.pay_type==='waiter'?'Ставка за день − чаевые':'Оклад в месяц'}${r.active?'':' · отключена'}</div></div>
-      <div class="b">${money(r.amount)}</div></div></div>`).join(''):'<div class="empty">Должностей пока нет</div>')+
-    `<div class="h2">Настройки расчёта</div><div class="card">
+// ---------- Выгрузка в Excel ----------
+function loadXlsx(){if(window.XLSX)return Promise.resolve();return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=XLSX_URL;sc.onload=ok;sc.onerror=()=>no(new Error('Не удалось загрузить модуль Excel'));document.head.appendChild(sc)})}
+async function exportXlsx(from,to,btn){
+  const old=btn.textContent;btn.disabled=true;btn.textContent='Готовлю…';
+  try{
+    await loadXlsx();await refreshState();
+    const st=S.st,today=st.today;
+    const [days,sc]=await Promise.all([rpc('pw_days',{p_token:S.token,p_from:from,p_to:to,p_user_id:null}),
+      rpc('pw_schedule',{p_token:S.token,p_from:from,p_to:to,p_dept_id:null})]);
+    const um=new Map();(st.users||[]).forEach(u=>{if(u.access==='worker'&&u.active)um.set(u.id,u)});
+    days.forEach(d=>{if(!um.has(d.user_id))um.set(d.user_id,(st.users||[]).find(u=>u.id===d.user_id)||{id:d.user_id,name:d.user_name})});
+    const dsort=u=>{const r=roleOf(u.role_id),d=deptOf(r?.dept_id);return [d?.sort??99,r?.sort??99]};
+    const people=[...um.values()].sort((a,b)=>{const x=dsort(a),y=dsort(b);return (x[0]-y[0])||(x[1]-y[1])||String(a.name).localeCompare(b.name,'hy')});
+    const dnameOf=u=>deptOf(roleOf(u.role_id)?.dept_id)?.name||'Без подразделения';
+    const dates=[];for(let d=from;d<=to;d=addDays(d,1))dates.push(d);
+    const fk=new Map(days.map(d=>[d.user_id+'|'+d.work_date,d])),pk=new Map(sc.plan.map(p=>[p.user_id+'|'+p.work_date,p]));
+    const fmtD=ds=>ds.slice(8,10)+'.'+ds.slice(5,7)+'.'+ds.slice(2,4);
+    const H={font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'1F5FBF'}},alignment:{horizontal:'center',vertical:'center',wrapText:true}};
+    const DH={font:{bold:true},fill:{fgColor:{rgb:'E8EFFA'}}};
+    const C={alignment:{horizontal:'center'}},M={numFmt:'#,##0'},B={font:{bold:true}},BM={font:{bold:true},numFmt:'#,##0'};
+    const cell=(v,s)=>({v,t:typeof v==='number'?'n':'s',s});
+    const sumOf=u=>{const ds=days.filter(d=>d.user_id===u.id);return {n:ds.length,h:ds.reduce((a,d)=>a+(+d.hours),0),base:ds.reduce((a,d)=>a+(+d.base_pay),0),
+      tips:ds.reduce((a,d)=>a+(+d.tips),0),pay:ds.reduce((a,d)=>a+(+d.pay),0),pend:ds.filter(d=>d.status==='pending').reduce((a,d)=>a+(+d.pay),0)}};
+    const rateOf=u=>{const r=roleOf(u.role_id);return (+u.rate||0)||(+r?.amount||0)};
+    // лист «Табель»
+    const head=[cell('Сотрудник',H),...dates.map(ds=>cell(fmtD(ds).slice(0,5)+'\n'+WD[pd(ds).getDay()],H)),
+      ...['Дней','Часов','Начислено, ֏','Чаевые, ֏','К выплате, ֏','Не подтв., ֏'].map(v=>cell(v,H))];
+    const t=[head];let lastD=null;
+    const devCount={};
+    people.forEach(u=>{const dn=dnameOf(u);
+      if(dn!==lastD){t.push([cell(dn,DH),...dates.map(()=>cell('',DH)),...[1,2,3,4,5,6].map(()=>cell('',DH))]);lastD=dn}
+      const x=sumOf(u);
+      t.push([cell(u.name,B),...dates.map(ds=>{const f=fk.get(u.id+'|'+ds),p=pk.get(u.id+'|'+ds),dv=deviation(p,f,ds);
+          const fill=dv.cls==='c-warn'?'FDF0DC':dv.cls==='c-bad'?'FBE7E5':dv.cls==='c-extra'?'E8EFFA':null;
+          if(dv.text)devCount[u.id]=(devCount[u.id]||0)+1;
+          if(!f)return cell(p&&p.off?'вых':(dv.cls==='c-bad'?'нет':''),{...C,font:{color:{rgb:'999999'}},...(fill?{fill:{fgColor:{rgb:fill}}}:{})});
+          return cell(Math.round(f.hours*100)/100,{...C,...(fill?{fill:{fgColor:{rgb:fill}}}:{})})}),
+        cell(x.n,C),cell(Math.round(x.h*100)/100,C),cell(x.base,M),cell(x.tips,M),cell(x.pay,BM),cell(x.pend,M)]);
+    });
+    const ws1=XLSX.utils.aoa_to_sheet(t);ws1['!cols']=[{wch:24},...dates.map(()=>({wch:6})),{wch:6},{wch:7},{wch:12},{wch:11},{wch:12},{wch:11}];ws1['!freeze']={xSplit:1,ySplit:1};
+    // лист «Расчёт»
+    const r=[['Подразделение','Сотрудник','Должность','Ставка, ֏','Дней','Часов','Начислено, ֏','Чаевые, ֏','К выплате, ֏','Не подтверждено, ֏','Отклонений'].map(v=>cell(v,H))];
+    const T={n:0,h:0,base:0,tips:0,pay:0,pend:0};
+    people.forEach(u=>{const x=sumOf(u);Object.keys(T).forEach(k=>T[k]+=x[k]);
+      r.push([cell(dnameOf(u)),cell(u.name,B),cell(roleOf(u.role_id)?.name||''),cell(rateOf(u),M),cell(x.n,C),cell(Math.round(x.h*100)/100,C),
+        cell(x.base,M),cell(x.tips,M),cell(x.pay,BM),cell(x.pend,M),cell(devCount[u.id]||0,C)])});
+    r.push([cell('Итого',B),cell(''),cell(''),cell(''),cell(T.n,C),cell(Math.round(T.h*100)/100,C),cell(T.base,BM),cell(T.tips,BM),cell(T.pay,BM),cell(T.pend,BM),cell('')]);
+    const ws2=XLSX.utils.aoa_to_sheet(r);ws2['!cols']=[{wch:18},{wch:24},{wch:20},{wch:11},{wch:6},{wch:7},{wch:12},{wch:11},{wch:12},{wch:14},{wch:11}];
+    // лист «Подробно»
+    const p=[['Дата','Подразделение','Сотрудник','Должность','Пришёл','Ушёл','Часов','Ставка, ֏','Начислено, ֏','Чаевые, ֏','К выплате, ֏','Статус'].map(v=>cell(v,H))];
+    [...days].sort((a,b)=>a.work_date.localeCompare(b.work_date)||a.user_name.localeCompare(b.user_name,'hy')).forEach(d=>
+      p.push([cell(fmtD(d.work_date)),cell(d.dept_name||''),cell(d.user_name),cell(d.role_name),cell(hm(d.start_m),C),cell(hm(d.end_m),C),
+        cell(+d.hours,C),cell(+d.amount,M),cell(+d.base_pay,M),cell(+d.tips,M),cell(+d.pay,BM),cell(d.status==='confirmed'?'подтверждён':'ждёт')]));
+    const ws3=XLSX.utils.aoa_to_sheet(p);ws3['!cols']=[{wch:10},{wch:16},{wch:24},{wch:20},{wch:8},{wch:8},{wch:7},{wch:11},{wch:12},{wch:10},{wch:12},{wch:12}];
+    // лист «График и отклонения»
+    const g=[['Дата','Подразделение','Сотрудник','План','Факт','Отклонение'].map(v=>cell(v,H))];
+    dates.forEach(ds=>people.forEach(u=>{const pl=pk.get(u.id+'|'+ds),f=fk.get(u.id+'|'+ds);if(!pl&&!f)return;const dv=deviation(pl,f,ds);
+      const fill=dv.cls==='c-warn'?'FDF0DC':dv.cls==='c-bad'?'FBE7E5':dv.cls==='c-extra'?'E8EFFA':null,s=fill?{fill:{fgColor:{rgb:fill}}}:undefined;
+      g.push([cell(fmtD(ds)),cell(dnameOf(u)),cell(u.name),cell(pl?(pl.off?'выходной':planText(pl)):'—',C),cell(f?hm(f.start_m)+'–'+hm(f.end_m):'—',C),cell(dv.text||(pl&&f?'ок':''),s)])}));
+    const ws4=XLSX.utils.aoa_to_sheet(g);ws4['!cols']=[{wch:10},{wch:16},{wch:24},{wch:13},{wch:13},{wch:36}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws1,'Табель');XLSX.utils.book_append_sheet(wb,ws2,'Расчёт');
+    XLSX.utils.book_append_sheet(wb,ws3,'Подробно');XLSX.utils.book_append_sheet(wb,ws4,'График и отклонения');
+    XLSX.writeFile(wb,`Табель ${fmtD(from)}-${fmtD(to)}.xlsx`);
+  }catch(e){toast(e.message)}finally{btn.disabled=false;btn.textContent=old}
+}
+
+// ---------- Люди / должности / настройки (админ) ----------
+async function viewPeople(){
+  await refreshState();const st=S.st,seg=S.peopleSeg;
+  let html=`<div class="seg"><button data-ps="users" class="${seg==='users'?'on':''}">Сотрудники</button><button data-ps="roles" class="${seg==='roles'?'on':''}">Должности</button><button data-ps="settings" class="${seg==='settings'?'on':''}">Настройки</button></div>`;
+  if(seg==='users'){
+    const us=st.users||[];
+    const groups=[...st.departments.map(d=>({id:d.id,name:d.name})),{id:null,name:'Без подразделения'}];
+    html+=`<button class="pri wide" id="addU" style="margin-top:4px">＋ Добавить сотрудника</button>`+
+      groups.map(g=>{const list=us.filter(u=>(u.dept_id??null)===g.id&&!(g.id===null&&u.access==='admin')).sort((a,b)=>(roleOf(a.role_id)?.sort??99)-(roleOf(b.role_id)?.sort??99)||a.name.localeCompare(b.name,'hy'));
+        if(!list.length)return '';
+        return `<div class="h2">${esc(g.name)} · ${list.length}</div>`+list.map(u=>{const r=roleOf(u.role_id);
+          return `<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(u.name)}${u.senior?'<span class="badge">ст. смены</span>':''}${u.must_change?'<span class="badge w">не входил</span>':''}</div>
+          <div class="mut small">${esc(r?.name||'должность не задана')} · ${esc(u.login)}${u.active?'':' · отключён'}</div></div>
+          <div class="right">${+u.rate?`<div class="b">${money(u.rate)}</div><div class="mut small">${r?.pay_type==='waiter'?'за день':'в месяц'}</div>`:'<div class="small" style="color:var(--bad)">нет ставки</div>'}</div></div></div>`}).join('')}).join('')+
+      `<div class="h2">Админы</div>`+us.filter(u=>u.access==='admin').map(u=>`<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="b">${esc(u.name)}</div><div class="mut small">${esc(u.login)}</div></div>`).join('');
+  }else if(seg==='roles'){
+    html+=`<div class="two"><button class="pri" id="addRole">＋ Должность</button><button id="addDept">＋ Подразделение</button></div>`+
+      st.departments.map(d=>`<div class="h2 tap" data-dp="${d.id}">${esc(d.name)} ✎</div>`+
+        st.roles.filter(r=>r.dept_id===d.id).map(r=>`<div class="card tap" data-r="${r.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
+          <div class="mut small">${r.pay_type==='waiter'?'Ставка за день − чаевые':'Оклад в месяц'}${r.active?'':' · отключена'}</div></div>
+          <div class="right mut small">${+r.amount?'по умолч. '+money(r.amount):''}</div></div></div>`).join('')).join('')+
+      (st.roles.some(r=>!r.dept_id)?`<div class="h2">Без подразделения</div>`+st.roles.filter(r=>!r.dept_id).map(r=>`<div class="card tap" data-r="${r.id}"><div class="b">${esc(r.name)}</div></div>`).join(''):'');
+  }else{
+    const ss=st.settings;
+    html+=`<div class="card">
       <label class="f">Рабочих дней в неделю</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
       <label class="f">Полный день, часов</label><input id="sNorm" type="number" inputmode="decimal" step="0.5" value="${esc(ss.norm_hours||8)}">
       <div class="mut small" style="margin-top:4px">Оклад: ставка дня = оклад × 7 ÷ (дней в неделю × дней в месяце). Неполный день — пропорционально часам, для официанта тоже.</div>
+      <label class="f">Допуск отклонения от графика, минут</label><input id="sDev" type="number" inputmode="numeric" value="${esc(ss.dev_minutes||15)}">
       <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
       <div class="mut small" style="margin-top:4px">До этого времени ночная смена относится к предыдущему дню.</div>
       <button class="wide" id="sSave" style="margin-top:12px">Сохранить настройки</button></div>`;
-  $('#addRole').onclick=()=>roleSheet(null);
-  document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
-  $('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['day_starts',timeVal('sDay')||'06:00']])
+  }
+  $('#main').innerHTML=html;
+  document.querySelectorAll('[data-ps]').forEach(b=>b.onclick=()=>{S.peopleSeg=b.dataset.ps;render()});
+  if(seg==='users'){$('#addU').onclick=()=>userSheet(null);
+    document.querySelectorAll('[data-p]').forEach(c=>c.onclick=()=>userSheet((st.users||[]).find(u=>u.id==c.dataset.p)))}
+  if(seg==='roles'){$('#addRole').onclick=()=>roleSheet(null);$('#addDept').onclick=()=>deptSheet(null);
+    document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
+    document.querySelectorAll('[data-dp]').forEach(c=>c.onclick=()=>deptSheet(st.departments.find(d=>d.id==c.dataset.dp)))}
+  if(seg==='settings')$('#sSave').onclick=async()=>{try{
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['dev_minutes',$('#sDev').value||'15'],['day_starts',timeVal('sDay')||'06:00']])
       await rpc('pw_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
 }
+function deptSheet(d){
+  const sh=sheet(`<div class="row"><h3 class="grow">${d?'Подразделение':'Новое подразделение'}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <label class="f">Название</label><input id="dn" value="${esc(d?.name||'')}">
+    <label class="f">Порядок</label><input id="ds" type="number" inputmode="numeric" value="${d?.sort??(S.st.departments.length+1)}">
+    <div id="de"></div><button class="pri wide" id="dsv" style="margin-top:12px">Сохранить</button>`);
+  const el=sh.el;el.querySelector('#cls').onclick=sh.close;
+  el.querySelector('#dsv').onclick=async()=>{try{await rpc('pw_dept_save',{p_token:S.token,p_id:d?.id??null,p_name:el.querySelector('#dn').value,p_sort:+el.querySelector('#ds').value||0});
+    sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#de').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
+}
 function roleSheet(r){
+  const st=S.st;
   const sh=sheet(`<div class="row"><h3 class="grow">${r?'Должность':'Новая должность'}</h3><button class="ghost" id="cls">Закрыть</button></div>
-    <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}" placeholder="Например, Официант">
+    <label class="f">Название</label><input id="rn" value="${esc(r?.name||'')}">
+    <label class="f">Подразделение</label><select id="rd">${st.departments.map(d=>`<option value="${d.id}" ${r?.dept_id===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
     <label class="f">Тип оплаты</label><select id="rt">${Object.entries(PAYTYPE).map(([k,v])=>`<option value="${k}" ${(r?.pay_type||'salary')===k?'selected':''}>${v}</option>`).join('')}</select>
-    <label class="f" id="rlbl"></label><input id="rr" type="number" inputmode="numeric" value="${r?+r.amount:''}">
+    <label class="f" id="rlbl"></label><input id="rr" type="number" inputmode="numeric" value="${r&&+r.amount?+r.amount:''}">
     <div class="mut small" id="rhint" style="margin-top:4px"></div>
     <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
     <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
     <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
   const upd=()=>{const w=el.querySelector('#rt').value==='waiter';
-    el.querySelector('#rlbl').textContent=w?'Ставка за полный день, ֏':'Оклад в месяц, ֏';
-    el.querySelector('#rhint').textContent=w?'К оплате = ставка − чаевые за день, но не меньше 0. Например, 15 000.':'Платится за каждый рабочий день по формуле ставки дня.';
-    if(!r&&w&&!el.querySelector('#rr').value)el.querySelector('#rr').value=15000};
+    el.querySelector('#rlbl').textContent=w?'Ставка за день по умолчанию, ֏':'Оклад по умолчанию, ֏ (необязательно)';
+    el.querySelector('#rhint').textContent='Ставка у каждого сотрудника своя — задаётся в его карточке. Эта сумма подставляется, если у человека ставка не указана.'};
   el.querySelector('#rt').onchange=upd;upd();
   el.querySelector('#rsv').onclick=async()=>{try{await rpc('pw_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
-      p_pay_type:el.querySelector('#rt').value,p_amount:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0});
+      p_pay_type:el.querySelector('#rt').value,p_amount:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_dept_id:+el.querySelector('#rd').value});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
-
-// ---------- Люди (админ) ----------
-async function viewPeople(){
-  await refreshState();const us=S.st.users||[];
-  $('#main').innerHTML=`<button class="pri wide" id="addU" style="margin-top:8px">＋ Добавить сотрудника</button>`+
-    us.map(u=>`<div class="card tap" data-p="${u.id}"><div class="row"><div class="grow"><div class="b">${esc(u.name)}</div>
-      <div class="mut small">${esc(u.login)} · ${ACCESS[u.access]}${u.active?'':' · отключён'}</div></div><span class="mut">›</span></div></div>`).join('');
-  $('#addU').onclick=()=>userSheet(null);
-  document.querySelectorAll('[data-p]').forEach(c=>c.onclick=()=>userSheet(us.find(u=>u.id==c.dataset.p)));
-}
 function userSheet(u){
-  const self=u&&u.id===S.st.me.id;
+  const st=S.st,self=u&&u.id===st.me.id;
+  const ropts=`<option value="">—</option>`+st.departments.map(d=>`<optgroup label="${esc(d.name)}">${st.roles.filter(r=>r.dept_id===d.id&&(r.active||r.id===u?.role_id)).map(r=>`<option value="${r.id}" ${u?.role_id===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</optgroup>`).join('');
   const sh=sheet(`<div class="row"><h3 class="grow">${u?'Сотрудник':'Новый сотрудник'}</h3><button class="ghost" id="cls">Закрыть</button></div>
-    <label class="f">Имя</label><input id="un" value="${esc(u?.name||'')}" placeholder="Имя Ф.">
-    <label class="f">Логин</label><input id="ul" autocapitalize="none" autocorrect="off" value="${esc(u?.login||'')}">
-    <label class="f">${u?'Новый пароль (оставьте пустым, чтобы не менять)':'Пароль'}</label><input id="up" type="text" autocomplete="new-password">
+    <label class="f">Имя</label><input id="un" value="${esc(u?.name||'')}" placeholder="Имя Фамилия">
+    <label class="f">Логин</label><input id="ul" autocapitalize="none" autocorrect="off" value="${esc(u?.login||'')}" placeholder="имя.фамилия">
+    <label class="f">${u?'Новый пароль (пусто — не менять)':'Пароль'}</label><input id="up" type="text" autocomplete="new-password" placeholder="${u?'':'A123b'}" value="${u?'':'A123b'}">
+    <div class="mut small" style="margin-top:4px">${self?'':'При первом входе с этим паролем система попросит придумать свой.'}</div>
     <label class="f">Доступ</label><select id="ua" ${self?'disabled':''}>${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${(u?.access||'worker')===k?'selected':''}>${v}</option>`).join('')}</select>
+    <div id="wf">
+      <label class="f">Должность</label><select id="ur">${ropts}</select>
+      <label class="f" id="rlbl">Ставка</label><input id="urate" type="number" inputmode="numeric" value="${u&&+u.rate?+u.rate:''}">
+      <div class="mut small" id="rhint" style="margin-top:4px"></div>
+      <label class="chk"><input type="checkbox" id="usr" ${u?.senior?'checked':''}> Старший смены (составляет график своего подразделения)</label>
+    </div>
     <label class="chk"><input type="checkbox" id="uac" ${!u||u.active?'checked':''} ${self?'disabled':''}> Активен (может входить)</label>
     <div id="ue"></div><button class="pri wide" id="usv" style="margin-top:12px">Сохранить</button>`);
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
-  el.querySelector('#usv').onclick=async()=>{try{await rpc('pw_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,
-      p_name:el.querySelector('#un').value,p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null});
+  const upd=()=>{const w=el.querySelector('#ua').value==='worker';el.querySelector('#wf').hidden=!w;
+    const r=roleOf(el.querySelector('#ur').value),wt=r?.pay_type==='waiter';
+    el.querySelector('#rlbl').textContent=wt?'Ставка за день, ֏':'Оклад в месяц, ֏';
+    el.querySelector('#rhint').textContent=wt?'К оплате = ставка × доля часов − чаевые, не меньше 0.':'Ставка дня = оклад × 7 ÷ (дней в неделю × дней в месяце).';
+    if(wt&&!el.querySelector('#urate').value&&+r.amount)el.querySelector('#urate').value=+r.amount};
+  el.querySelector('#ua').onchange=upd;el.querySelector('#ur').onchange=upd;upd();
+  el.querySelector('#usv').onclick=async()=>{const w=el.querySelector('#ua').value==='worker';
+    try{await rpc('pw_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,p_name:el.querySelector('#un').value,
+      p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null,
+      p_role_id:w&&el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_rate:w?(+el.querySelector('#urate').value||0):0,p_senior:w&&el.querySelector('#usr').checked});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
 // ---------- меню ----------
 function openMenu(){
-  const sh=sheet(`<div class="row"><h3 class="grow">${esc(S.st.me.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
-    <div class="mut">${esc(S.st.me.login)} · ${ACCESS[S.st.me.access]}</div>
+  const me=S.st.me;
+  const sh=sheet(`<div class="row"><h3 class="grow">${esc(me.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    <div class="mut">${esc(me.login)} · ${me.access==='admin'?'Админ':esc(me.role_name||'')}${me.dept_name?' · '+esc(me.dept_name):''}${me.senior?' · старший смены':''}</div>
     <div class="h2">Сменить пароль</div>
     <input id="po" type="password" placeholder="Текущий пароль" autocomplete="current-password" style="margin-bottom:8px">
     <input id="pn" type="password" placeholder="Новый пароль" autocomplete="new-password">
@@ -432,7 +712,7 @@ function openMenu(){
   try{if(await rpc('pw_need_setup',{}))return renderSetup()}catch(e){}
   renderLogin();
 })();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.st){refreshState().then(()=>{if(S.tab==='today')render()}).catch(()=>{})}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.st&&!S.st.me.must_change){refreshState().then(()=>{if(S.tab==='today')render()}).catch(()=>{})}});
 </script>
 </body>
 </html>
