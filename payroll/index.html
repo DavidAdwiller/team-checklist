@@ -59,6 +59,14 @@ nav.tabs button.on{color:var(--acc);font-weight:600}
 .chk{display:flex;align-items:center;gap:10px;margin:12px 0}
 .chk input{width:24px;height:24px;min-height:auto}
 .login{max-width:380px;margin:12vh auto 0;padding:0 16px}
+.dsheet{font-size:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.drow{display:grid;grid-template-columns:42px 1fr 34px 32px 94px 8px;gap:5px;align-items:center;padding:7px 10px 7px 8px;border-top:1px solid var(--line);background:#fff}
+.drow:first-child{border-top:0}.drow:nth-child(even){background:#fafaf8}
+.drow.wsep{border-top:2px solid var(--acc)}
+.drow .dd{white-space:nowrap}.drow .dt{font-size:12px;white-space:nowrap}.drow .dc{text-align:center}.drow .dh{text-align:right;font-size:13px}.drow .dp{text-align:right;white-space:nowrap}
+.code{display:inline-block;min-width:28px;text-align:center;border-radius:6px;padding:1px 4px;background:#eee;font-size:12px}
+.code.full{background:var(--okbg);color:var(--ok);font-weight:600}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%}.dot.p{background:#e3a008}.dot.c{background:var(--ok)}
 .tap{cursor:pointer}
 </style>
 </head>
@@ -362,13 +370,30 @@ async function viewPay(){
         <div class="mut small">${hrs(r.sum.hours)}${r.sum.taxi?' · такси '+money(r.sum.taxi):''}</div></div>
         <div class="right"><div class="b" style="font-size:18px">${money(r.sum.total)}</div>${r.sum.pendingTotal?`<div class="small" style="color:var(--warn)">ждёт ${money(r.sum.pendingTotal)}</div>`:''}</div></div>
         <div class="det" hidden style="margin-top:8px">${Object.entries(r.sum.roles).map(([k,v])=>`<div class="line small"><div>${esc(k)} <span class="mut">${hrs(v.hours)} · ${v.shifts} вых.</span></div><div>${money(v.pay)}</div></div>`).join('')}
-          ${r.sum.taxi?`<div class="line small"><div>🚕 Такси</div><div>${money(r.sum.taxi)}</div></div>`:''}</div></div>`).join('')
+          ${r.sum.taxi?`<div class="line small"><div>🚕 Такси</div><div>${money(r.sum.taxi)}</div></div>`:''}
+          <div class="h2" style="margin:14px 0 4px">По дням</div>${daySheet(by[r.id].list)}</div></div>`).join('')
       :'<div class="empty">Смен за период нет</div>');
   bindPeriod();
-  document.querySelectorAll('[data-u]').forEach(c=>c.onclick=()=>{const d=c.querySelector('.det');d.hidden=!d.hidden});
+  document.querySelectorAll('[data-u]').forEach(c=>c.onclick=e=>{if(e.target.closest('.det'))return;const d=c.querySelector('.det');d.hidden=!d.hidden});
   const mf=S.period.from.slice(0,8)+'01',mt=iso(new Date(+mf.slice(0,4),+mf.slice(5,7),0));
   $('#xP').onclick=()=>exportXlsx(S.period.from,S.period.to,$('#xP'));
   $('#xM').onclick=()=>exportXlsx(mf,mt,$('#xM'));
+}
+
+// компактный список дней сотрудника (по порядку)
+function daySheet(list){
+  const fh=+(S.st.settings.full_day_hours||14),WD2=['вс','пн','вт','ср','чт','пт','сб'];
+  const ds=groupDays(list).sort((a,b)=>a.date.localeCompare(b.date));
+  let prevWeek=null;
+  return `<div class="dsheet">`+ds.map(d=>{const dt=pd(d.date),m=+(d.slots[1]||d.slots[2]).mult,wk=weekStart(d.date);
+    const code=dayCode(d,fh)+(m>1?' ×'+m:''),sep=prevWeek&&prevWeek!==wk;prevWeek=wk;
+    return `<div class="drow${sep?' wsep':''}">
+      <div class="dd"><b>${String(dt.getDate()).padStart(2,'0')}</b> <span class="mut">${WD2[dt.getDay()]}</span></div>
+      <div class="dt mut">${hm(d.start)}–${hm(d.end)}</div>
+      <div class="dc"><span class="code${code.startsWith('Ֆուլ')?' full':''}">${code}</span></div>
+      <div class="dh">${hrs(d.hours)}</div>
+      <div class="dp"><b>${money(d.total)}</b>${d.taxi?'<span class="mut small"> 🚕</span>':''}</div>
+      <div class="ds">${d.pending?'<span class="dot p" title="ждёт"></span>':'<span class="dot c" title="подтверждено"></span>'}</div></div>`}).join('')+`</div>`;
 }
 
 // ---------- Выгрузка в Excel ----------
