@@ -117,7 +117,8 @@ const dshort=s=>{const d=pd(s);return d.getDate()+'.'+String(d.getMonth()+1).pad
 const ACCESS={worker:'Сотрудник',admin:'Админ'};
 const PAYTYPE={salary:'Оклад в месяц',waiter:'Официант (ставка за день − чаевые)'};
 const isAdmin=()=>S.st?.me.access==='admin';
-const isSenior=()=>!!S.st?.me.senior;
+const isSenior=()=>(S.st?.me.sched_depts||[]).length>0;
+const deptNames=ids=>(ids||[]).map(i=>deptOf(i)?.name).filter(Boolean).join(', ');
 const tol=()=>+(S.st?.settings.dev_minutes||15)||15;
 
 function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
@@ -403,7 +404,7 @@ function openAddDay(){
 // ---------- График ----------
 async function viewSched(){
   const st=S.st,admin=isAdmin();
-  const depts=admin?st.departments:st.departments.filter(d=>d.id===st.me.dept_id);
+  const depts=admin?st.departments:st.departments.filter(d=>(st.me.sched_depts||[]).includes(d.id));
   if(!S.dept||!depts.some(d=>d.id===S.dept))S.dept=depts[0]?.id;
   if(!S.dept){$('#main').innerHTML='<div class="empty">Нет подразделений</div>';return}
   const wd=weekDates(S.week);
@@ -416,7 +417,7 @@ async function viewSched(){
       return `<td><div class="cell ${p?.off?'off':''} ${dv.cls}" data-c="${u.id}|${ds}"><div class="p">${planText(p)||'<span class="mut">—</span>'}</div>
         ${f?`<div class="f">${hm(f.start_m)}–${hm(f.end_m)}</div>`:''}</div></td>`}).join('')+'</tr>').join('');
   const tp=wd.reduce((a,ds)=>a+sc.users.filter(u=>{const p=pm.get(u.id+'|'+ds);return p&&!p.off}).length,0);
-  $('#main').innerHTML=(admin&&depts.length>1?`<select id="dsel" style="margin-top:8px">${depts.map(d=>`<option value="${d.id}" ${d.id===S.dept?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`:
+  $('#main').innerHTML=(depts.length>1?`<select id="dsel" style="margin-top:8px">${depts.map(d=>`<option value="${d.id}" ${d.id===S.dept?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`:
       `<div class="b" style="margin:10px 4px 0">${esc(deptOf(S.dept)?.name||'')}</div>`)+
     weekNav()+
     `<div class="two"><button id="copyWk">Скопировать прошлую неделю</button><button id="clrWk" class="danger">Очистить неделю</button></div>
@@ -596,7 +597,7 @@ async function viewPeople(){
       groups.map(g=>{const list=us.filter(u=>(u.dept_id??null)===g.id&&!(g.id===null&&u.access==='admin')).sort((a,b)=>(roleOf(a.role_id)?.sort??99)-(roleOf(b.role_id)?.sort??99)||a.name.localeCompare(b.name,'hy'));
         if(!list.length)return '';
         return `<div class="h2">${esc(g.name)} · ${list.length}</div>`+list.map(u=>{const r=roleOf(u.role_id);
-          return `<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(u.name)}${u.senior?'<span class="badge">ст. смены</span>':''}${u.must_change?'<span class="badge w">не входил</span>':''}</div>
+          return `<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(u.name)}${(u.sched_depts||[]).length?`<span class="badge">график: ${esc(deptNames(u.sched_depts))}</span>`:''}${u.must_change?'<span class="badge w">не входил</span>':''}</div>
           <div class="mut small">${esc(r?.name||'должность не задана')} · ${esc(u.login)}${u.active?'':' · отключён'}</div></div>
           <div class="right">${+u.rate?`<div class="b">${money(u.rate)}</div><div class="mut small">${r?.pay_type==='waiter'?'за день':'в месяц'}</div>`:'<div class="small" style="color:var(--bad)">нет ставки</div>'}</div></div></div>`}).join('')}).join('')+
       `<div class="h2">Админы</div>`+us.filter(u=>u.access==='admin').map(u=>`<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="b">${esc(u.name)}</div><div class="mut small">${esc(u.login)}</div></div>`).join('');
@@ -672,7 +673,9 @@ function userSheet(u){
       <label class="f">Должность</label><select id="ur">${ropts}</select>
       <label class="f" id="rlbl">Ставка</label><input id="urate" type="number" inputmode="numeric" value="${u&&+u.rate?+u.rate:''}">
       <div class="mut small" id="rhint" style="margin-top:4px"></div>
-      <label class="chk"><input type="checkbox" id="usr" ${u?.senior?'checked':''}> Старший смены (составляет график своего подразделения)</label>
+      <label class="f">Составляет график для</label>
+      <div class="mut small">Отметьте подразделения, график которых этот человек может составлять. Пусто — обычный сотрудник.</div>
+      ${st.departments.map(d=>`<label class="chk"><input type="checkbox" class="usd" value="${d.id}" ${(u?.sched_depts||[]).includes(d.id)?'checked':''}> ${esc(d.name)}</label>`).join('')}
     </div>
     <label class="chk"><input type="checkbox" id="uac" ${!u||u.active?'checked':''} ${self?'disabled':''}> Активен (может входить)</label>
     <div id="ue"></div><button class="pri wide" id="usv" style="margin-top:12px">Сохранить</button>`);
@@ -686,7 +689,7 @@ function userSheet(u){
   el.querySelector('#usv').onclick=async()=>{const w=el.querySelector('#ua').value==='worker';
     try{await rpc('pw_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,p_name:el.querySelector('#un').value,
       p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null,
-      p_role_id:w&&el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_rate:w?(+el.querySelector('#urate').value||0):0,p_senior:w&&el.querySelector('#usr').checked});
+      p_role_id:w&&el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_rate:w?(+el.querySelector('#urate').value||0):0,p_sched_depts:w?[...el.querySelectorAll('.usd:checked')].map(i=>+i.value):[]});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
@@ -694,7 +697,7 @@ function userSheet(u){
 function openMenu(){
   const me=S.st.me;
   const sh=sheet(`<div class="row"><h3 class="grow">${esc(me.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
-    <div class="mut">${esc(me.login)} · ${me.access==='admin'?'Админ':esc(me.role_name||'')}${me.dept_name?' · '+esc(me.dept_name):''}${me.senior?' · старший смены':''}</div>
+    <div class="mut">${esc(me.login)} · ${me.access==='admin'?'Админ':esc(me.role_name||'')}${me.dept_name?' · '+esc(me.dept_name):''}${(me.sched_depts||[]).length?' · составляет график: '+esc(deptNames(me.sched_depts)):''}</div>
     <div class="h2">Сменить пароль</div>
     <input id="po" type="password" placeholder="Текущий пароль" autocomplete="current-password" style="margin-bottom:8px">
     <input id="pn" type="password" placeholder="Новый пароль" autocomplete="new-password">
