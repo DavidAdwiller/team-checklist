@@ -46,6 +46,8 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 .qty input{width:80px;text-align:center}
 .qty button[data-q]{width:38px;padding:7px 0}
 .qty button{white-space:nowrap}
+.jump{position:fixed;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:31;display:flex;flex-direction:column;gap:8px}
+.jump button{width:44px;height:44px;border-radius:50%;padding:0;font-size:20px;line-height:1;background:var(--card);box-shadow:0 2px 8px rgba(0,0,0,.18);opacity:.92}
 .scanbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
 .scanbar .row{max-width:760px;margin:0 auto;display:flex;gap:8px}
 .scanbar input{flex:1}
@@ -83,7 +85,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '27'; // при каждом обновлении менять вместе с version.json
+const APP_V = '28'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -413,6 +415,7 @@ function renderPoint() {
     ${closed() ? '' : `<div class="card"><label class="sm mut">Добавить категорию</label>
       <button id="addcat" style="margin-top:6px;width:100%">+ Нашли вещь — выбрать категорию и модель</button></div>`}
   </div>
+  <div class="jump"><button id="jtop" title="В начало">↑</button><button id="jbot" title="В конец">↓</button></div>
   ${closed() ? '' : `<div class="scanbar"><div class="row"><button class="pri" id="cam">📷 Скан</button>
      <input id="inv" placeholder="или введите номер" autocomplete="off"><button id="invb">OK</button></div></div>`}`;
   bindPoint();
@@ -463,6 +466,8 @@ function bindPoint() {
     $('#pglob').onclick = () => { const v = ps.value.trim(); pr.innerHTML = ''; ps.value = ''; globalSearch(v); };
     pr.querySelectorAll('[data-go]').forEach(el => el.onclick = () => { pr.innerHTML = ''; ps.value = ''; showModel(+el.dataset.go); });
   };
+  $('#jtop').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('#jbot').onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
   const cam = $('#cam'); if (cam) cam.onclick = openScanner;
   const inv = $('#inv'); if (inv) {
     const go = () => { const v = inv.value.trim(); if (v) { inv.value = ''; doScan(v); } };
