@@ -197,9 +197,11 @@ function bindTime(id,cb){const hs=$('#'+id+'_h'),ms=$('#'+id+'_m');
 // ---------- форма дня (общая для работника и шефа) ----------
 // ctx: {user_id,user_name,date,day(existing grouped day or null),readonly,lastRole}
 function weekStart(ds){const d=pd(ds);const k=(d.getDay()+6)%7;d.setDate(d.getDate()-k);return iso(d)}
-async function priorFullDays(uid,ds){const w=weekStart(ds);if(w===ds)return 0;
-  const l=await rpc('pr_shifts',{p_token:S.token,p_from:w,p_to:addDays(ds,-1),p_user:uid});
-  const fh=+(S.st.settings.full_day_hours||14);return groupDays(l).filter(d=>d.hours>=fh).length}
+// сколько полных дней «с лимитом» уже было в этом зарплатном периоде до даты
+async function priorFullDays(uid,ds){const p0=periodOf(ds).from;if(p0===ds)return 0;
+  const l=await rpc('pr_shifts',{p_token:S.token,p_from:p0,p_to:addDays(ds,-1),p_user:uid});
+  const fh=+(S.st.settings.full_day_hours||14),mode=id=>S.st.roles.find(r=>r.id==id)?.full_mode;
+  return groupDays(l).filter(d=>d.hours>=fh&&mode((d.slots[1]||d.slots[2]).role_id)==='limit').length}
 function daysInMonth(ds){const d=pd(ds);return new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
 // ставка выхода = оклад × 7 / (раб. дней в неделю × дней в месяце)
 function dayRate(sal,ds){const w=+(S.st.settings.week_days||6)||6;return Math.round(sal*7/(w*daysInMonth(ds)))}
@@ -221,7 +223,8 @@ function dayForm(el,ctx,onSaved){
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
     const info=role?salFor(role):null, rate=info?dayRate(info.sal,ctx.date):0;
     const fh=+(st.settings.full_day_hours||14), fm=+(st.settings.full_day_mult||2);
-    const mult=H>=fh&&(ctx.priorFull||0)>0?fm:1;
+    const rr=st.roles.find(x=>x.id==role)||{},fmode=rr.full_mode||'double';
+    const mult=H<fh?1:fmode==='double'?fm:fmode==='limit'&&(ctx.priorFull||0)>=(+rr.full_free||0)?fm:1;
     const pay=info&&H?Math.round(rate*Math.min(H/info.norm,1))*mult:0;
     const hasTaxi=H>0&&user.taxi_ok!==false&&e>taxiAfter;
     const ok=H>0&&info&&info.sal>0;
@@ -239,7 +242,7 @@ function dayForm(el,ctx,onSaved){
           ${info.sal>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Для этой должности не задан оклад</div>`}`:''}
         </div>
         ${mult>1?`<div class="slot" style="background:var(--okbg)"><div class="row"><div class="grow t">Полный день ×${fm}</div><div class="b">${money(pay)}</div></div>
-          <div class="small mut" style="margin-top:4px">Уже есть полный день на этой неделе — этот оплачивается ×${fm}</div></div>`:''}
+          <div class="small mut" style="margin-top:4px">${fmode==='limit'?`Лимит полных дней без доплаты за период (${+rr.full_free}) уже использован`:'Полный день для этой должности оплачивается двойной ставкой'}</div></div>`:''}
         ${hasTaxi?`<div class="slot"><div class="row"><div class="grow t">🚕 Такси</div><div class="b">+${money(taxi)}</div></div></div>`:''}
         <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">Итого за день</div><div class="total">${money(pay+(hasTaxi?taxi:0))}</div></div></div>`:
         (ctx.readonly?'':`<div class="mut small" style="margin-top:10px">Укажите, во сколько пришли и ушли.</div>`)}
@@ -472,15 +475,15 @@ async function viewRoles(){
   await refreshState();const st=S.st,ss=st.settings;
   $('#main').innerHTML=`<button class="pri wide" id="addRole" style="margin-top:8px">＋ Новая должность</button>`+
     (st.roles.length?st.roles.map(r=>`<div class="card tap" data-r="${r.id}"><div class="row"><div class="grow"><div class="b">${esc(r.name)}</div>
-      <div class="mut small">Полный выход от ${hrs(r.norm_hours||ss.norm_hours||8)}${r.active?'':' · отключена'}</div></div>
+      <div class="mut small">Выход от ${hrs(r.norm_hours||ss.norm_hours||8)} · фулл ${({double:'×'+(+(ss.full_day_mult||2)),included:'в окладе',limit:(+r.full_free)+' за период в окладе'})[r.full_mode||'double']}${r.active?'':' · отключена'}</div></div>
       <div class="b">${money(r.base_salary)}</div></div></div>`).join(''):'<div class="empty">Должностей пока нет</div>')+
     `<div class="h2">Настройки расчёта</div><div class="card">
       <label class="chk" style="margin-top:4px"><input type="checkbox" id="sBack" ${ss.backfill==='1'?'checked':''}> Работники могут вносить прошлые дни этого месяца</label>
       <label class="f">Рабочих дней в неделю (норма)</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
       <div class="mut small" style="margin-top:4px">Ставка выхода = оклад × 7 ÷ (дней в неделю × дней в месяце). Если отработано меньше часов полного выхода (задаётся у должности) — пропорционально.</div>
       <label class="f">Полный день — от, часов</label><input id="sFullH" type="number" inputmode="decimal" step="0.5" value="${esc(ss.full_day_hours||14)}">
-      <label class="f">Второй и следующие полные дни за неделю — множитель</label><input id="sFullM" type="number" inputmode="decimal" step="0.5" value="${esc(ss.full_day_mult||2)}">
-      <div class="mut small" style="margin-top:4px">Неделя — с понедельника по воскресенье. Первый полный день входит в оклад, следующие оплачиваются с множителем. Такси не умножается.</div>
+      <label class="f">Множитель оплаты полного дня</label><input id="sFullM" type="number" inputmode="decimal" step="0.5" value="${esc(ss.full_day_mult||2)}">
+      <div class="mut small" style="margin-top:4px">Как платится полный день, задаётся у каждой должности. Такси не умножается.</div>
       <label class="f">Такси, ֏</label><input id="sTaxi" type="number" inputmode="numeric" value="${esc(ss.taxi)}">
       <label class="f">Такси, если ушёл позже</label>${timePick('sTaxiAfter',ss.taxi_after||'23:00')}
       <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
@@ -501,12 +504,19 @@ function roleSheet(r){
     <div class="mut small" style="margin-top:4px">Платится, когда человек работает не на своей основной должности (или если у него не задан личный оклад).</div>
     <label class="f">Полный выход, часов</label><input id="rh" type="number" inputmode="decimal" step="0.5" value="${r?+(r.norm_hours||8):8}">
     <div class="mut small" style="margin-top:4px">Если отработано столько часов или больше — выход полный. Меньше — оплата пропорционально.</div>
+    <label class="f">Полный день</label><select id="rfm">
+      <option value="double" ${(r?.full_mode||'double')==='double'?'selected':''}>Каждый полный день — двойная оплата</option>
+      <option value="limit" ${r?.full_mode==='limit'?'selected':''}>Несколько за период в окладе, остальные — двойная</option>
+      <option value="included" ${r?.full_mode==='included'?'selected':''}>Всегда входит в оклад</option></select>
+    <div id="rffw"><label class="f">Полных дней без доплаты за период (1–15 / 16–конец)</label><input id="rff" type="number" inputmode="numeric" value="${r?.full_free??2}"></div>
     <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
     <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
     <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
+  const tf=()=>el.querySelector('#rffw').hidden=el.querySelector('#rfm').value!=='limit';tf();el.querySelector('#rfm').onchange=tf;
   el.querySelector('#rsv').onclick=async()=>{try{await rpc('pr_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
-      p_salary:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_norm:+el.querySelector('#rh').value||8});
+      p_salary:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_norm:+el.querySelector('#rh').value||8,
+      p_full_mode:el.querySelector('#rfm').value,p_full_free:+el.querySelector('#rff').value||0});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
