@@ -85,7 +85,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '28'; // при каждом обновлении менять вместе с version.json
+const APP_V = '29'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -190,6 +190,34 @@ function renderPoints() {
   document.querySelectorAll('[data-pt]').forEach(el => el.onclick = () => openPoint(el.dataset.pt));
 }
 
+// ---------- проверяющий: действия из глобального поиска ----------
+function inspBind(inv, back) {
+  let done = false;
+  openScanner(async code => {
+    if (done) return;
+    if (!isLabel(code)) { toast('Это не наша наклейка (нужен номер 0312…): ' + code, 'bad'); return; }
+    done = true;
+    try {
+      await rpc('fa_insp_bind', { p_name: cred().p_name, p_pin: cred().p_pin, p_inv: inv, p_label: code });
+      if (LABEL_SET) LABEL_SET.add(code);
+      closeModal(); toast('🏷 ' + code + ' → ' + inv + ' ✓', 'ok'); back && back();
+    } catch (e) { done = false; toast(e.message, 'bad'); }
+  }, 'Новая наклейка для ' + inv);
+}
+function inspComment(x, back) {
+  const sh = modal(`<button class="ghost sm" id="ibk" style="margin-bottom:6px;padding-left:0">← Назад</button>
+    <h3>${esc(x.inv)}${x.label ? ' · 🏷' + esc(x.label) : ''}</h3><div class="sm">${esc(x.name)}</div>
+    <div class="sm mut">числится: ${esc(x.point)}${x.received ? ' · ' + esc(recvInfo(x.received, x.cost)) : ''}</div>
+    <label class="sm mut" style="display:block;margin-top:10px">Где лежит / комментарий</label>
+    <textarea id="ict" rows="4" maxlength="1000" placeholder="Например: центральный склад, стеллаж 3" style="width:100%;margin-top:4px;box-sizing:border-box;font:inherit;padding:8px;border-radius:10px;border:1px solid #ccc">${esc(x.cmt ? x.cmt.text : '')}</textarea>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="ics" style="flex:1">Сохранить</button>${x.cmt ? '<button id="icd">Удалить</button>' : ''}</div>`);
+  const save = async t => { try { await rpc('fa_insp_comment', { p_name: cred().p_name, p_pin: cred().p_pin, p_inv: x.inv, p_text: t });
+      toast(t ? 'Комментарий сохранён' : 'Комментарий удалён', 'ok'); back(); } catch (e) { toast(e.message, 'bad'); } };
+  $('#ibk', sh).onclick = back; $('#ics', sh).onclick = () => save($('#ict', sh).value.trim());
+  const d = $('#icd', sh); if (d) d.onclick = () => save('');
+  setTimeout(() => $('#ict', sh).focus(), 50);
+}
+
 // ---------- глобальный поиск по всем точкам ----------
 function globalSearch(q0) {
   const here = S.view === 'point' && S.cur && !closed();
@@ -215,10 +243,17 @@ function globalSearch(q0) {
         return '<div class="it" style="align-items:flex-start">' + faIcon(c.icon || 'box', 22) + '<div style="flex:1"><div>' + esc(x.name) + '</div>'
           + '<div class="sm"><b>' + esc(x.inv) + '</b>' + (x.label ? ' · 🏷' + esc(x.label) : '') + ' · числится: <b>' + esc(x.point) + '</b></div>'
           + '<div class="sm mut">' + (x.received ? 'поступил ' + esc(x.received.split('-').reverse().join('.')) : '') + (x.cost && +x.cost > 1 ? ' · ' + Math.round(+x.cost).toLocaleString('ru-RU') + ' ֏' : '') + '</div>'
-          + seen + acts + '</div></div>'; }).join('')
+          + (x.cmt ? '<div class="sm" style="margin-top:4px;padding:5px 8px;background:#fff7e0;border-radius:8px">💬 ' + esc(x.cmt.text) + (x.cmt.by ? ' <span class="mut">— ' + esc(x.cmt.by) + '</span>' : '') + '</div>' : '')
+          + seen + acts + (!here && d.insp ? '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">'
+            + (x.label ? '' : '<button class="sm pri" data-il="' + esc(x.inv) + '">📷 наклейка</button>')
+            + '<button class="sm" data-ic="' + esc(x.inv) + '">💬 ' + (x.cmt ? 'изменить комментарий' : 'где лежит / комментарий') + '</button></div>' : '')
+          + '</div></div>'; }).join('')
         + (ex.length ? '<div class="h2" style="margin:12px 0 4px">Отмечены при описи как излишки</div>' + ex.map(x => '<div class="it"><div style="flex:1"><div>' + esc(x.name || '') + '</div><div class="sm">'
           + (x.inv ? '<b>' + esc(x.inv) + '</b> · ' : '') + 'на точке: <b>' + esc(x.point) + '</b>' + (x.note ? ' · ' + esc(x.note) : '') + '</div></div></div>').join('') : '');
       sh.querySelectorAll('[data-gl]').forEach(b => b.onclick = () => { closeModal(); bindScan(b.dataset.gl); });
+      // проверяющий (Narek / админ): наклейка и комментарий прямо из поиска, без входа в точку
+      sh.querySelectorAll('[data-il]').forEach(b => b.onclick = () => inspBind(b.dataset.il, () => globalSearch(q)));
+      sh.querySelectorAll('[data-ic]').forEach(b => b.onclick = () => { const x = rows.find(r => r.inv === b.dataset.ic); inspComment(x, () => globalSearch(q)); });
       sh.querySelectorAll('[data-gm]').forEach(b => b.onclick = () => { closeModal(); S.focus = +b.dataset.mid; doScan(b.dataset.gm); });
     } catch (e) { $('#gn', sh).textContent = e.message; }
   };
