@@ -117,7 +117,10 @@ const dshort=s=>{const d=pd(s);return d.getDate()+'.'+String(d.getMonth()+1).pad
 const ACCESS={worker:'Сотрудник',admin:'Админ'};
 const PAYTYPE={salary:'Оклад в месяц',waiter:'Официант (ставка за день − чаевые)'};
 const isAdmin=()=>S.st?.me.access==='admin';
-const isSenior=()=>!!S.st?.me.senior;
+const isSenior=()=>(S.st?.me.sched_depts||[]).length>0;
+const deptNames=ids=>(ids||[]).map(i=>deptOf(i)?.name).filter(Boolean).join(', ');
+const backfillFrom=()=>{const v=S.st?.settings.backfill_from||'';return /^\d{4}-\d{2}-\d{2}$/.test(v)&&v<=S.st.today?v:''};
+const canWorkerEdit=ds=>ds===S.st.today||(!!backfillFrom()&&ds>=backfillFrom()&&ds<S.st.today);
 const tol=()=>+(S.st?.settings.dev_minutes||15)||15;
 
 function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2400)}
@@ -275,7 +278,7 @@ function dayForm(el,ctx,onSaved){
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
     const base=H?basePay(info.type,info.amount,info.norm,H,ctx.date):0;
     const t=isW?Math.max(+tips||0,0):0, pay=Math.max(base-t,0);
-    const ok=H>0&&H<=20&&info.amount>0&&u.pay_type;
+    const ok=H>0&&H<=20&&u.pay_type;
     let calc='';
     if(H>0){
       const short=H<info.norm;
@@ -284,10 +287,10 @@ function dayForm(el,ctx,onSaved){
         ${isW?`<div class="line small"><div>Ставка за день${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>
                <div class="line small"><div>Чаевые</div><div>− ${money(t)}</div></div>`
              :`<div class="line small"><div>Ставка дня${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>`}
-        ${info.amount>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Ставка не задана — обратитесь к админу</div>`}
+        ${info.amount>0?'':`<div class="small" style="color:var(--warn);margin-top:4px">Оклад ещё не задан. Часы сохранятся, сумма посчитается, когда админ задаст оклад.</div>`}
         ${H>20?`<div class="small" style="color:var(--bad);margin-top:4px">Больше 20 часов — проверьте время</div>`:''}
       </div>
-      <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">${isW?'От заведения':'К оплате за день'}</div><div class="total">${money(pay)}</div>
+      <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">${isW?'От заведения':'К оплате за день'}</div><div class="total">${info.amount>0?money(pay):'посчитается позже'}</div>
         ${isW&&t?`<div class="mut small">Всего с чаевыми: ${money(pay+t)}</div>`:''}
         ${isW&&t>=base&&base>0?`<div class="small" style="color:var(--warn)">Чаевых больше ставки — от заведения 0</div>`:''}</div></div>`;
     }else if(!ctx.readonly)calc=`<div class="mut small" style="margin-top:10px">Укажите, во сколько пришли и ушли.</div>`;
@@ -340,20 +343,43 @@ function dayCard(d,showName,actions){
       <span class="pill ${d.status}">${d.status==='pending'?'Ждёт':'✓'}</span></div>
     <div class="line small"><div>${esc(d.role_name)}${short?' <span style="color:var(--warn)">· неполный</span>':''}</div><div>${money(d.base_pay)}</div></div>
     ${w?`<div class="line small"><div>Чаевые</div><div>− ${money(d.tips)}</div></div>`:''}
-    <div class="line"><div class="b">${w?'От заведения':'К оплате'}</div><div class="b">${money(d.pay)}</div></div>
+    <div class="line"><div class="b">${w?'От заведения':'К оплате'}</div><div class="b">${+d.amount>0?money(d.pay):'<span style="color:var(--warn)">нет оклада</span>'}</div></div>
     ${w?`<div class="mut small right">всего с чаевыми ${money(+d.pay+(+d.tips))}</div>`:''}
     ${actions&&d.status==='pending'?`<button class="okb wide sm" data-confirm="${d.id}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
 }
 
 // ---------- Мои дни ----------
 async function viewMine(){
-  const list=await rpc('pw_days',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user_id:S.st.me.id});
+  const st=S.st,bf=backfillFrom();
+  const list=await rpc('pw_days',{p_token:S.token,p_from:S.period.from,p_to:S.period.to,p_user_id:st.me.id});
   const s=summarize(list);
   $('#main').innerHTML=periodNav()+`<div class="card"><div class="mut small">К выплате за период</div><div class="big">${money(s.pay)}</div>
       <div class="mut small">${hrs(s.hours)} · ${list.length} дн.${s.tips?` · чаевые ${money(s.tips)} · всего с чаевыми ${money(s.pay+s.tips)}`:''}</div>
       ${s.pending?`<div class="small" style="color:var(--warn);margin-top:4px">Из них ждёт подтверждения: ${money(s.pending)}</div>`:''}</div>
-    <div class="h2">По дням</div>`+(list.length?list.map(d=>dayCard(d,false)).join(''):'<div class="empty">Дней нет</div>');
+    ${bf?`<button class="wide" id="addPast">＋ Внести прошедший день</button><div class="mut small" style="padding:4px 6px 0">Можно вносить дни с ${dlabel(bf)} по сегодня. Неподтверждённый день можно открыть и исправить.</div>`:''}
+    <div class="h2">По дням</div>`+(list.length?list.map(d=>{const ed=d.status==='pending'&&canWorkerEdit(d.work_date);
+      return ed?dayCard(d,false).replace('<div class="card ','<div data-my="'+d.work_date+'" class="card tap '):dayCard(d,false)}).join(''):'<div class="empty">Дней нет</div>');
   bindPeriod();
+  const ap=$('#addPast');if(ap)ap.onclick=()=>{
+    const sh=sheet(`<div class="row"><h3 class="grow">Прошедший день</h3><button class="ghost" id="cls">Закрыть</button></div>
+      <label class="f">Дата</label><input type="date" id="pdt" min="${bf}" max="${st.today}" value="${addDays(st.today,-1)<bf?st.today:addDays(st.today,-1)}">
+      <div id="pe"></div><button class="pri wide" id="pnext" style="margin-top:14px">Далее</button>`);
+    sh.el.querySelector('#cls').onclick=sh.close;
+    sh.el.querySelector('#pnext').onclick=()=>{const dt=sh.el.querySelector('#pdt').value;
+      if(!dt||!canWorkerEdit(dt)){sh.el.querySelector('#pe').innerHTML=`<div class="err">Выберите дату с ${dlabel(bf)} по сегодня</div>`;return}
+      sh.close();openMyDay(dt)}};
+  document.querySelectorAll('[data-my]').forEach(c=>c.onclick=()=>openMyDay(c.dataset.my));
+}
+async function openMyDay(dt){
+  const st=S.st;
+  const [list,sc]=await Promise.all([rpc('pw_days',{p_token:S.token,p_from:dt,p_to:dt,p_user_id:st.me.id}),
+    rpc('pw_schedule',{p_token:S.token,p_from:dt,p_to:dt,p_dept_id:null})]);
+  const day=list[0]||null,plan=sc.plan.find(p=>p.user_id===st.me.id)||null;
+  const sh=sheet(`<div class="row"><h3 class="grow">${dlabel(dt)}</h3><button class="ghost" id="cls">Закрыть</button></div>
+    ${day?`<span class="pill ${day.status}">${day.status==='confirmed'?'Подтверждено':'Ждёт подтверждения'}</span>`:''}<div id="sf"></div>`);
+  sh.el.querySelector('#cls').onclick=sh.close;
+  dayForm(sh.el.querySelector('#sf'),{user:{id:st.me.id,name:st.me.name,role_name:st.me.role_name,pay_type:st.me.pay_type,rate:st.me.rate},
+    date:dt,day,plan,readonly:day&&day.status==='confirmed'},()=>{sh.close();render()});
 }
 
 // ---------- Дни (админ) ----------
@@ -403,7 +429,7 @@ function openAddDay(){
 // ---------- График ----------
 async function viewSched(){
   const st=S.st,admin=isAdmin();
-  const depts=admin?st.departments:st.departments.filter(d=>d.id===st.me.dept_id);
+  const depts=admin?st.departments:st.departments.filter(d=>(st.me.sched_depts||[]).includes(d.id));
   if(!S.dept||!depts.some(d=>d.id===S.dept))S.dept=depts[0]?.id;
   if(!S.dept){$('#main').innerHTML='<div class="empty">Нет подразделений</div>';return}
   const wd=weekDates(S.week);
@@ -416,7 +442,7 @@ async function viewSched(){
       return `<td><div class="cell ${p?.off?'off':''} ${dv.cls}" data-c="${u.id}|${ds}"><div class="p">${planText(p)||'<span class="mut">—</span>'}</div>
         ${f?`<div class="f">${hm(f.start_m)}–${hm(f.end_m)}</div>`:''}</div></td>`}).join('')+'</tr>').join('');
   const tp=wd.reduce((a,ds)=>a+sc.users.filter(u=>{const p=pm.get(u.id+'|'+ds);return p&&!p.off}).length,0);
-  $('#main').innerHTML=(admin&&depts.length>1?`<select id="dsel" style="margin-top:8px">${depts.map(d=>`<option value="${d.id}" ${d.id===S.dept?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`:
+  $('#main').innerHTML=(depts.length>1?`<select id="dsel" style="margin-top:8px">${depts.map(d=>`<option value="${d.id}" ${d.id===S.dept?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`:
       `<div class="b" style="margin:10px 4px 0">${esc(deptOf(S.dept)?.name||'')}</div>`)+
     weekNav()+
     `<div class="two"><button id="copyWk">Скопировать прошлую неделю</button><button id="clrWk" class="danger">Очистить неделю</button></div>
@@ -596,7 +622,7 @@ async function viewPeople(){
       groups.map(g=>{const list=us.filter(u=>(u.dept_id??null)===g.id&&!(g.id===null&&u.access==='admin')).sort((a,b)=>(roleOf(a.role_id)?.sort??99)-(roleOf(b.role_id)?.sort??99)||a.name.localeCompare(b.name,'hy'));
         if(!list.length)return '';
         return `<div class="h2">${esc(g.name)} · ${list.length}</div>`+list.map(u=>{const r=roleOf(u.role_id);
-          return `<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(u.name)}${u.senior?'<span class="badge">ст. смены</span>':''}${u.must_change?'<span class="badge w">не входил</span>':''}</div>
+          return `<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(u.name)}${(u.sched_depts||[]).length?`<span class="badge">график: ${esc(deptNames(u.sched_depts))}</span>`:''}${u.must_change?'<span class="badge w">не входил</span>':''}</div>
           <div class="mut small">${esc(r?.name||'должность не задана')} · ${esc(u.login)}${u.active?'':' · отключён'}</div></div>
           <div class="right">${+u.rate?`<div class="b">${money(u.rate)}</div><div class="mut small">${r?.pay_type==='waiter'?'за день':'в месяц'}</div>`:'<div class="small" style="color:var(--bad)">нет ставки</div>'}</div></div></div>`}).join('')}).join('')+
       `<div class="h2">Админы</div>`+us.filter(u=>u.access==='admin').map(u=>`<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="b">${esc(u.name)}</div><div class="mut small">${esc(u.login)}</div></div>`).join('');
@@ -613,6 +639,8 @@ async function viewPeople(){
       <label class="f">Рабочих дней в неделю</label><input id="sWeek" type="number" inputmode="numeric" value="${esc(ss.week_days||6)}">
       <label class="f">Полный день, часов</label><input id="sNorm" type="number" inputmode="decimal" step="0.5" value="${esc(ss.norm_hours||8)}">
       <div class="mut small" style="margin-top:4px">Оклад: ставка дня = оклад × 7 ÷ (дней в неделю × дней в месяце). Неполный день — пропорционально часам, для официанта тоже.</div>
+      <label class="f">Сотрудники могут вносить прошлые дни начиная с</label><input id="sBack" type="date" value="${esc(ss.backfill_from||'')}" max="${st.today}">
+      <div class="mut small" style="margin-top:4px">Пусто — только сегодняшний день. Подтверждённые дни сотрудник не меняет.</div>
       <label class="f">Допуск отклонения от графика, минут</label><input id="sDev" type="number" inputmode="numeric" value="${esc(ss.dev_minutes||15)}">
       <label class="f">Новый рабочий день начинается в</label>${timePick('sDay',ss.day_starts)}
       <div class="mut small" style="margin-top:4px">До этого времени ночная смена относится к предыдущему дню.</div>
@@ -626,7 +654,7 @@ async function viewPeople(){
     document.querySelectorAll('[data-r]').forEach(c=>c.onclick=()=>roleSheet(st.roles.find(r=>r.id==c.dataset.r)));
     document.querySelectorAll('[data-dp]').forEach(c=>c.onclick=()=>deptSheet(st.departments.find(d=>d.id==c.dataset.dp)))}
   if(seg==='settings')$('#sSave').onclick=async()=>{try{
-    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['dev_minutes',$('#sDev').value||'15'],['day_starts',timeVal('sDay')||'06:00']])
+    for(const[k,v]of[['week_days',$('#sWeek').value||'6'],['norm_hours',$('#sNorm').value||'8'],['dev_minutes',$('#sDev').value||'15'],['backfill_from',$('#sBack').value||''],['day_starts',timeVal('sDay')||'06:00']])
       await rpc('pw_setting_save',{p_token:S.token,p_key:k,p_value:v});
     toast('Сохранено');render()}catch(e){toast(e.message)}};
 }
@@ -672,7 +700,9 @@ function userSheet(u){
       <label class="f">Должность</label><select id="ur">${ropts}</select>
       <label class="f" id="rlbl">Ставка</label><input id="urate" type="number" inputmode="numeric" value="${u&&+u.rate?+u.rate:''}">
       <div class="mut small" id="rhint" style="margin-top:4px"></div>
-      <label class="chk"><input type="checkbox" id="usr" ${u?.senior?'checked':''}> Старший смены (составляет график своего подразделения)</label>
+      <label class="f">Составляет график для</label>
+      <div class="mut small">Отметьте подразделения, график которых этот человек может составлять. Пусто — обычный сотрудник.</div>
+      ${st.departments.map(d=>`<label class="chk"><input type="checkbox" class="usd" value="${d.id}" ${(u?.sched_depts||[]).includes(d.id)?'checked':''}> ${esc(d.name)}</label>`).join('')}
     </div>
     <label class="chk"><input type="checkbox" id="uac" ${!u||u.active?'checked':''} ${self?'disabled':''}> Активен (может входить)</label>
     <div id="ue"></div><button class="pri wide" id="usv" style="margin-top:12px">Сохранить</button>`);
@@ -686,7 +716,7 @@ function userSheet(u){
   el.querySelector('#usv').onclick=async()=>{const w=el.querySelector('#ua').value==='worker';
     try{await rpc('pw_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,p_name:el.querySelector('#un').value,
       p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null,
-      p_role_id:w&&el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_rate:w?(+el.querySelector('#urate').value||0):0,p_senior:w&&el.querySelector('#usr').checked});
+      p_role_id:w&&el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_rate:w?(+el.querySelector('#urate').value||0):0,p_sched_depts:w?[...el.querySelectorAll('.usd:checked')].map(i=>+i.value):[]});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
@@ -694,7 +724,7 @@ function userSheet(u){
 function openMenu(){
   const me=S.st.me;
   const sh=sheet(`<div class="row"><h3 class="grow">${esc(me.name)}</h3><button class="ghost" id="cls">Закрыть</button></div>
-    <div class="mut">${esc(me.login)} · ${me.access==='admin'?'Админ':esc(me.role_name||'')}${me.dept_name?' · '+esc(me.dept_name):''}${me.senior?' · старший смены':''}</div>
+    <div class="mut">${esc(me.login)} · ${me.access==='admin'?'Админ':esc(me.role_name||'')}${me.dept_name?' · '+esc(me.dept_name):''}${(me.sched_depts||[]).length?' · составляет график: '+esc(deptNames(me.sched_depts)):''}</div>
     <div class="h2">Сменить пароль</div>
     <input id="po" type="password" placeholder="Текущий пароль" autocomplete="current-password" style="margin-bottom:8px">
     <input id="pn" type="password" placeholder="Новый пароль" autocomplete="new-password">
