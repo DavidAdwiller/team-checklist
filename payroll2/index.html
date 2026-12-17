@@ -278,7 +278,7 @@ function dayForm(el,ctx,onSaved){
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
     const base=H?basePay(info.type,info.amount,info.norm,H,ctx.date):0;
     const t=isW?Math.max(+tips||0,0):0, pay=Math.max(base-t,0);
-    const ok=H>0&&H<=20&&info.amount>0&&u.pay_type;
+    const ok=H>0&&H<=20&&u.pay_type;
     let calc='';
     if(H>0){
       const short=H<info.norm;
@@ -287,10 +287,10 @@ function dayForm(el,ctx,onSaved){
         ${isW?`<div class="line small"><div>Ставка за день${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>
                <div class="line small"><div>Чаевые</div><div>− ${money(t)}</div></div>`
              :`<div class="line small"><div>Ставка дня${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>`}
-        ${info.amount>0?'':`<div class="small" style="color:var(--bad);margin-top:4px">Ставка не задана — обратитесь к админу</div>`}
+        ${info.amount>0?'':`<div class="small" style="color:var(--warn);margin-top:4px">Оклад ещё не задан. Часы сохранятся, сумма посчитается, когда админ задаст оклад.</div>`}
         ${H>20?`<div class="small" style="color:var(--bad);margin-top:4px">Больше 20 часов — проверьте время</div>`:''}
       </div>
-      <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">${isW?'От заведения':'К оплате за день'}</div><div class="total">${money(pay)}</div>
+      <div class="row" style="margin-top:14px"><div class="grow"><div class="mut small">${isW?'От заведения':'К оплате за день'}</div><div class="total">${info.amount>0?money(pay):'посчитается позже'}</div>
         ${isW&&t?`<div class="mut small">Всего с чаевыми: ${money(pay+t)}</div>`:''}
         ${isW&&t>=base&&base>0?`<div class="small" style="color:var(--warn)">Чаевых больше ставки — от заведения 0</div>`:''}</div></div>`;
     }else if(!ctx.readonly)calc=`<div class="mut small" style="margin-top:10px">Укажите, во сколько пришли и ушли.</div>`;
@@ -343,7 +343,7 @@ function dayCard(d,showName,actions){
       <span class="pill ${d.status}">${d.status==='pending'?'Ждёт':'✓'}</span></div>
     <div class="line small"><div>${esc(d.role_name)}${short?' <span style="color:var(--warn)">· неполный</span>':''}</div><div>${money(d.base_pay)}</div></div>
     ${w?`<div class="line small"><div>Чаевые</div><div>− ${money(d.tips)}</div></div>`:''}
-    <div class="line"><div class="b">${w?'От заведения':'К оплате'}</div><div class="b">${money(d.pay)}</div></div>
+    <div class="line"><div class="b">${w?'От заведения':'К оплате'}</div><div class="b">${+d.amount>0?money(d.pay):'<span style="color:var(--warn)">нет оклада</span>'}</div></div>
     ${w?`<div class="mut small right">всего с чаевыми ${money(+d.pay+(+d.tips))}</div>`:''}
     ${actions&&d.status==='pending'?`<button class="okb wide sm" data-confirm="${d.id}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
 }
