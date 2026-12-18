@@ -85,7 +85,7 @@ header.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;
 const SUPABASE_URL = 'https://ksybudrrabwpwvazgdst.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__cZjpex3yphF5nJpLZMJhw_jhQGlGU_';
 const BUCKET = 'fa-photos';
-const APP_V = '29'; // при каждом обновлении менять вместе с version.json
+const APP_V = '30'; // при каждом обновлении менять вместе с version.json
 const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 const S = { auth: null, points: [], cats: [], catById: {}, models: {}, cur: null, view: 'login',
@@ -270,6 +270,7 @@ async function openPoint(code, keepScroll) {
   const d = await rpc('fa_point', Object.assign(cred(), { p_point: code }));
   if (!S.cur || S.cur.code !== code) { S.extraModels = {}; S.extraCats = []; }
   S.cur = { code, point: d.point, status: d.status, booked: d.booked, lines: d.lines,
+    insp: !!d.insp,
     comments: new Map((d.comments || []).map(c => [c[3] ? 'i:' + c[3] : (c[0] || 0), { text: c[1], by: c[2] }])),
     labelOf: new Map(d.booked.filter(b => b[2]).map(b => [b[0], b[2]]).concat(d.lines.filter(l => l.inv && l.label).map(l => [l.inv, l.label]))) };
   S.view = 'point'; renderPoint();
@@ -309,6 +310,8 @@ function addFlow() {
   pickCategory(cid => pickModel(cid, onPicked, null, addFlow), 'Что нашли? Выберите категорию');
 }
 const closed = () => S.cur && S.cur.status === 'closed';
+// комментировать можно в открытой описи, а проверяющему (Narek / админ) — всегда
+const canCmt = () => !closed() || !!(S.cur && S.cur.insp);
 
 function catData(catId) {
   const c = S.catById[catId];
@@ -339,15 +342,18 @@ function cmtHtml(mid) {
   return k ? '<div class="sm" data-cmt="' + (mid || 0) + '" style="margin-top:4px;padding:6px 8px;background:#fff7e0;border-radius:8px;cursor:pointer">💬 ' + esc(k.text)
     + (k.by ? ' <span class="mut">— ' + esc(k.by) + '</span>' : '') + '</div>' : '';
 }
-const cmtBtn = mid => closed() || S.cur.comments.has(mid || 0) ? '' : '<button class="sm ghost" data-cmt="' + (mid || 0) + '">💬 комментарий</button>';
+const cmtBtn = mid => !canCmt() || S.cur.comments.has(mid || 0) ? '' : '<button class="sm ghost" data-cmt="' + (mid || 0) + '">💬 комментарий</button>';
 // комментарий к конкретному коду (инв. номеру / наклейке)
 function editInvComment(inv) {
-  if (closed()) return;
+  if (!canCmt()) return;
   const k = S.cur.comments.get('i:' + inv);
+  const presets = ['Перенесли на центральный склад', 'На складе', 'В ремонте', 'Перенесли на другую точку'];
   const sh = modal(`<h3>Комментарий к ${esc(inv)}</h3>
+    <div class="chips" style="margin-top:6px">${presets.map(t => '<span class="chip" data-pr="' + esc(t) + '" style="cursor:pointer;font-size:13px;padding:5px 9px">' + esc(t) + '</span>').join('')}</div>
     <textarea id="ct" rows="4" maxlength="1000" style="width:100%;margin-top:8px;box-sizing:border-box;font:inherit;padding:8px;border-radius:10px;border:1px solid #ccc">${esc(k ? k.text : '')}</textarea>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="cs" style="flex:1">Сохранить</button>
     ${k ? '<button id="cd">Удалить</button>' : ''}<button id="cx">Отмена</button></div>`);
+  sh.querySelectorAll('[data-pr]').forEach(c => c.onclick = () => { const ta = $('#ct', sh); ta.value = ta.value.trim() ? ta.value.trim() + '. ' + c.dataset.pr : c.dataset.pr; ta.focus(); });
   const save = async t => { try { await rpc('fa_comment', Object.assign(cred(), { p_point: S.cur.code, p_model: null, p_text: t, p_inv: inv }));
     closeModal(); toast(t ? 'Комментарий сохранён' : 'Комментарий удалён', 'ok'); await reload(); } catch (e) { toast(e.message, 'bad'); } };
   $('#cx', sh).onclick = closeModal; $('#cs', sh).onclick = () => save($('#ct', sh).value.trim());
@@ -358,7 +364,7 @@ const invCmtBtn = inv => closed() ? '' : '<button id="icmt" style="width:100%;ma
 
 function editComment(mid) {
   const k = S.cur.comments.get(mid || 0), m = mid ? S.models[mid] : null;
-  if (closed()) return;
+  if (!canCmt()) return;
   const sh = modal(`<h3>Комментарий</h3><div class="sm mut">${m ? esc(m.name) : 'Ко всей точке: ' + esc(S.cur.point.name)}</div>
     <textarea id="ct" rows="4" maxlength="1000" style="width:100%;margin-top:8px;box-sizing:border-box;font:inherit;padding:8px;border-radius:10px;border:1px solid #ccc">${esc(k ? k.text : '')}</textarea>
     <div style="display:flex;gap:8px;margin-top:10px"><button class="pri" id="cs" style="flex:1">Сохранить</button>
@@ -379,12 +385,13 @@ function modelRow(md, c) {
   const lb = inv => (S.cur.labelOf.has(inv) ? ' · 🏷' + esc(S.cur.labelOf.get(inv)) : '') + (S.cur.comments.has('i:' + inv) ? ' 💬' : '');
   // отмеченные номера кликабельны: меню «снять отметку / отвязать наклейку»
   const lineOf = new Map(md.lines.filter(l => l.inv).map(l => [l.inv, l]));
-  const tap = l => closed() ? '' : ' data-mark="' + l.id + '" style="cursor:pointer"';
+  const ic = inv => closed() && S.cur.insp ? ' data-icmt="' + esc(inv) + '" style="cursor:pointer"' : '';
+  const tap = l => closed() ? ic(l.inv) : ' data-mark="' + l.id + '" style="cursor:pointer"';
   const edit = closed() ? '' : ' <span style="opacity:.6">✎</span>';
   const chips = md.booked.map(inv => { const l = lineOf.get(inv);
       if (l && l.result === 'missing') return '<span class="chip bad"' + tap(l) + ' title="' + esc(l.note || 'отсутствует') + '">✗ ' + esc(inv) + lb(inv) + edit + '</span>';
       if (l) return '<span class="chip ok"' + tap(l) + '>✓ ' + esc(inv) + lb(inv) + edit + '</span>';
-      return '<span class="chip"' + (closed() ? '' : ' data-absent="' + esc(inv) + '" style="cursor:pointer"') + '>' + esc(inv) + lb(inv) + '</span>'; }).join('')
+      return '<span class="chip"' + (closed() ? ic(inv) : ' data-absent="' + esc(inv) + '" style="cursor:pointer"') + '>' + esc(inv) + lb(inv) + '</span>'; }).join('')
     + md.lines.filter(l => l.inv && !md.booked.includes(l.inv)).map(l => '<span class="chip mv"' + tap(l) + ' title="' + esc(l.result === 'moved' ? 'числится: ' + (l.from_name || l.from) : 'нет в реестре') + '">'
         + (l.result === 'moved' ? '→ ' : '? ') + esc(l.inv) + lb(l.inv) + edit + '</span>').join('')
     + (c.count_only ? nolabel.map(l => '<span class="chip mv">без наклейки' + (closed() ? '' : ' <b data-del="' + l.id + '">×</b>') + '</span>').join('') : '');
@@ -402,7 +409,7 @@ function modelRow(md, c) {
         <input type="number" min="0" inputmode="numeric" data-qi="${m.id}" value="${q ? q.qty : ''}" placeholder="факт" ${dis}>
         <button class="sm" data-q="${m.id}" data-d="1" ${dis}>+</button>
         ${md.booked.length && !q ? '<button class="sm" data-qall="' + m.id + '" data-n="' + md.booked.length + '" ' + dis + '>всё на месте</button>' : ''}</div>
-      ${closed() ? '' : '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="' + m.id + '">📷 скан наклейки</button>' + cmtBtn(m.id) + '</div>'}</div></div>`;
+      ${closed() ? (cmtBtn(m.id) ? '<div style="margin-top:6px">' + cmtBtn(m.id) + '</div>' : '') : '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="sm" data-scanm="' + m.id + '">📷 скан наклейки</button>' + cmtBtn(m.id) + '</div>'}</div></div>`;
   }
   const cls = found >= md.booked.length ? 'ok' : 'bad';
   return `<div class="mrow" id="mrow-${m.id}">${modelIcon(m, c)}<div class="mbody"><div class="mname">${esc(m.name)}</div>
@@ -440,7 +447,7 @@ function renderPoint() {
     ${closed() ? '<div class="banner">Опись по точке закрыта. Изменения не принимаются' + (isAdmin() ? ' — можно открыть заново в «Итогах».' : '.') + '</div>' : ''}
     <div class="sm mut" style="margin:4px">по учёту ${P.booked.length} позиций</div>
     <div class="card" style="padding:8px"><input id="psearch" placeholder="🔍 Поиск на точке: название, инв. номер, наклейка" autocomplete="off"><div class="list" id="psres"></div></div>
-    ${S.cur.comments.has(0) || !closed() ? '<div class="card">' + (cmtHtml(0) || '<button class="sm ghost" data-cmt="0">💬 комментарий ко всей точке</button>') + '</div>' : ''}
+    ${S.cur.comments.has(0) || canCmt() ? '<div class="card">' + (cmtHtml(0) || '<button class="sm ghost" data-cmt="0">💬 комментарий ко всей точке</button>') + '</div>' : ''}
     <div class="h2">Типовой набор</div>
     ${kit.map(c => catCard(c.id)).join('')}
     ${kitEmpty.length ? `<div class="card"><div class="sm mut">Не числятся на точке${closed() ? '' : ' — нажмите, если нашли'}:</div>
