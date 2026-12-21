@@ -482,18 +482,20 @@ async function viewTeamShifts(depts,segHtml){
     rpc('pw_schedule',{p_token:S.token,p_from:p.from,p_to:p.to,p_dept_id:S.dept})]);
   const pm=new Map(sc.plan.map(x=>[x.user_id+'|'+x.work_date,x]));
   const all=td.days,pend=all.filter(d=>d.status==='pending'),list=S.filter==='pending'?pend:all;
+  const canConf=!!st.me.can_confirm,confList=pend.filter(d=>d.user_id!==st.me.id);
   const by={};list.forEach(d=>(by[d.work_date]=by[d.work_date]||[]).push(d));
   const dates=Object.keys(by).sort().reverse();
   const card=d=>{const pl=pm.get(d.user_id+'|'+d.work_date),dv=deviation(pl,d,d.work_date),ed=d.status==='pending'&&d.work_date>=minD&&d.work_date<=st.today;
     return `<div class="card ${ed?'tap':''}" data-td="${d.id}"><div class="row"><div class="grow"><div class="b">${esc(d.user_name)}</div>
       <div class="mut small">${esc(d.role_name)} · ${hm(d.start_m)}–${hm(d.end_m)} · ${hrs(d.hours)}${d.pay_type==='waiter'&&+d.tips?' · чаевые '+num(d.tips):''}</div>
       <div class="small" style="margin-top:2px">${pl?'план '+planText(pl):'<span class="mut">нет в графике</span>'}${dv.text?` · <span style="color:${dv.cls==='c-bad'?'var(--bad)':dv.cls==='c-extra'?'var(--acc)':'var(--warn)'}">${esc(dv.text)}</span>`:''}</div></div>
-      <span class="pill ${d.status}">${d.status==='pending'?'Ждёт':'✓'}</span></div></div>`};
+      <span class="pill ${d.status}">${d.status==='pending'?'Ждёт':'✓'}</span></div>
+      ${canConf&&d.status==='pending'&&d.user_id!==st.me.id?`<button class="okb wide sm" data-tconf="${d.id}" style="margin-top:6px">Подтвердить</button>`:''}</div>`};
   $('#main').innerHTML=segHtml+(depts.length>1?`<select id="dsel" style="margin-top:8px">${depts.map(d=>`<option value="${d.id}" ${d.id===S.dept?'selected':''}>${esc(d.name)}</option>`).join('')}</select>`:
       `<div class="b" style="margin:10px 4px 0">${esc(deptOf(S.dept)?.name||'')}</div>`)+periodNav()+
     `<div class="seg"><button data-f="pending" class="${S.filter==='pending'?'on':''}">Ждут (${pend.length})</button><button data-f="all" class="${S.filter==='all'?'on':''}">Все (${all.length})</button></div>
-    <button class="wide" id="addTeam">＋ Внести смену сотруднику</button>
-    <div class="mut small" style="padding:4px 6px 0">Можно вносить и исправлять неподтверждённые смены с ${dlabel(minD)} по сегодня. Подтверждает админ.</div>`+
+    ${canConf?`<div class="two"><button id="addTeam">＋ Внести смену</button><button class="okb" id="tconfAll" ${confList.length?'':'disabled'}>Подтвердить все (${confList.length})</button></div>`:`<button class="wide" id="addTeam">＋ Внести смену сотруднику</button>`}
+    <div class="mut small" style="padding:4px 6px 0">Можно вносить и исправлять неподтверждённые смены с ${dlabel(minD)} по сегодня. ${canConf?'Свои смены подтверждает админ.':'Подтверждает админ.'}</div>`+
     (dates.length?dates.map(dt=>`<div class="h2">${dlabel(dt)}</div>`+by[dt].map(card).join('')).join(''):`<div class="empty">${S.filter==='pending'?'Неподтверждённых смен нет':'Смен нет'}</div>`);
   bindSchedSeg();bindPeriod();
   const ds=$('#dsel');if(ds)ds.onchange=()=>{S.dept=+ds.value;render()};
@@ -507,6 +509,10 @@ async function viewTeamShifts(depts,segHtml){
     sh.el.querySelector('#cls').onclick=sh.close;
     dayForm(sh.el.querySelector('#sf'),{user:u,date:dt,day:day?{...day,amount:0,norm_hours:8,base_pay:0,pay:0}:null,plan:pm.get(uid+'|'+dt)||null,readonly:ro,noMoney:true},()=>{sh.close();render()})};
   document.querySelectorAll('[data-td]').forEach(c=>c.onclick=()=>{const d=all.find(x=>x.id==c.dataset.td);open(d.user_id,d.work_date,d)});
+  document.querySelectorAll('[data-tconf]').forEach(b=>b.onclick=async e=>{e.stopPropagation();b.disabled=true;
+    try{await rpc('pw_confirm',{p_token:S.token,p_ids:[+b.dataset.tconf]});toast('Подтверждено');render()}catch(er){toast(er.message);b.disabled=false}});
+  const ca=$('#tconfAll');if(ca)ca.onclick=async()=>{if(!confirm(`Подтвердить ${confList.length} смен?`))return;
+    try{await rpc('pw_confirm',{p_token:S.token,p_ids:confList.map(d=>d.id)});toast('Подтверждено');render()}catch(e){toast(e.message)}};
   $('#addTeam').onclick=()=>{
     if(!sc.users.length)return toast('В подразделении нет сотрудников');
     const sh=sheet(`<div class="row"><h3 class="grow">Внести смену</h3><button class="ghost" id="cls">Закрыть</button></div>
@@ -671,7 +677,7 @@ async function viewPeople(){
       groups.map(g=>{const list=us.filter(u=>(u.dept_id??null)===g.id&&!(g.id===null&&u.access==='admin')).sort((a,b)=>(roleOf(a.role_id)?.sort??99)-(roleOf(b.role_id)?.sort??99)||a.name.localeCompare(b.name,'hy'));
         if(!list.length)return '';
         return `<div class="h2">${esc(g.name)} · ${list.length}</div>`+list.map(u=>{const r=roleOf(u.role_id);
-          return `<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(u.name)}${(u.sched_depts||[]).length?`<span class="badge">график: ${esc(deptNames(u.sched_depts))}</span>`:''}${u.must_change?'<span class="badge w">не входил</span>':''}</div>
+          return `<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="row"><div class="grow"><div class="b">${esc(u.name)}${(u.sched_depts||[]).length?`<span class="badge">график: ${esc(deptNames(u.sched_depts))}</span>`:''}${u.can_confirm?'<span class="badge">подтверждает</span>':''}${u.must_change?'<span class="badge w">не входил</span>':''}</div>
           <div class="mut small">${esc(r?.name||'должность не задана')} · ${esc(u.login)}${u.active?'':' · отключён'}</div></div>
           <div class="right">${+u.rate?`<div class="b">${money(u.rate)}</div><div class="mut small">${r?.pay_type==='waiter'?'за день':'в месяц'}</div>`:'<div class="small" style="color:var(--bad)">нет ставки</div>'}</div></div></div>`}).join('')}).join('')+
       `<div class="h2">Админы</div>`+us.filter(u=>u.access==='admin').map(u=>`<div class="card tap" data-p="${u.id}" style="padding:10px 14px"><div class="b">${esc(u.name)}</div><div class="mut small">${esc(u.login)}</div></div>`).join('');
@@ -752,6 +758,7 @@ function userSheet(u){
       <label class="f">Составляет график для</label>
       <div class="mut small">Отметьте подразделения, график которых этот человек может составлять. Пусто — обычный сотрудник.</div>
       ${st.departments.map(d=>`<label class="chk"><input type="checkbox" class="usd" value="${d.id}" ${(u?.sched_depts||[]).includes(d.id)?'checked':''}> ${esc(d.name)}</label>`).join('')}
+      <label class="chk"><input type="checkbox" id="ucc" ${u?.can_confirm?'checked':''}> Может подтверждать смены этих подразделений</label>
     </div>
     <label class="chk"><input type="checkbox" id="uac" ${!u||u.active?'checked':''} ${self?'disabled':''}> Активен (может входить)</label>
     <div id="ue"></div><button class="pri wide" id="usv" style="margin-top:12px">Сохранить</button>`);
@@ -765,7 +772,7 @@ function userSheet(u){
   el.querySelector('#usv').onclick=async()=>{const w=el.querySelector('#ua').value==='worker';
     try{await rpc('pw_user_save',{p_token:S.token,p_id:u?.id??null,p_login:el.querySelector('#ul').value,p_name:el.querySelector('#un').value,
       p_access:el.querySelector('#ua').value,p_active:el.querySelector('#uac').checked,p_password:el.querySelector('#up').value||null,
-      p_role_id:w&&el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_rate:w?(+el.querySelector('#urate').value||0):0,p_sched_depts:w?[...el.querySelectorAll('.usd:checked')].map(i=>+i.value):[]});
+      p_role_id:w&&el.querySelector('#ur').value?+el.querySelector('#ur').value:null,p_rate:w?(+el.querySelector('#urate').value||0):0,p_sched_depts:w?[...el.querySelectorAll('.usd:checked')].map(i=>+i.value):[],p_can_confirm:w&&el.querySelector('#ucc').checked});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#ue').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 
