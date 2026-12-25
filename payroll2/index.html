@@ -162,7 +162,7 @@ function basePay(type,amount,norm,h,ds){
 }
 function summarize(list){
   const r={hours:0,pay:0,tips:0,base:0,pending:0,n:list.length};
-  for(const d of list){r.hours+=+d.hours;r.pay+=+d.pay;r.tips+=+d.tips;r.base+=+d.base_pay;if(d.status==='pending')r.pending+=+d.pay}
+  for(const d of list){r.hours+=+d.hours;r.pay+=+d.pay;r.tips+=+d.tips;r.base+=+d.base_pay+(+d.over_pay||0);if(d.status==='pending')r.pending+=+d.pay}
   return r;
 }
 const roleOf=id=>S.st.roles.find(r=>r.id==id);
@@ -271,13 +271,13 @@ function sheet(html){const bg=document.createElement('div');bg.className='sheet-
 function dayForm(el,ctx,onSaved){
   const st=S.st, normSet=+(st.settings.norm_hours||8)||8, d=ctx.day, u=ctx.user, plan=ctx.plan&&!ctx.plan.off?ctx.plan:null;
   let start=d?hm(d.start_m):'', end=d?hm(d.end_m):'', tips=d?String(d.tips):'';
-  const info=d?{type:d.pay_type,amount:+d.amount,norm:+d.norm_hours}:{type:u.pay_type,amount:+u.rate||0,norm:normSet};
+  const info=d?{type:d.pay_type,amount:+d.amount,norm:+d.norm_hours,over:+d.over_rate||0}:{type:u.pay_type,amount:+u.rate||0,norm:normSet,over:+u.over_rate||0};
   const isW=info.type==='waiter';
   const draw=()=>{
     let s=tmin(start),e=tmin(end),H=0;
     if(s!=null&&e!=null){if(e<=s)e+=1440;H=(e-s)/60}
     const base=H?basePay(info.type,info.amount,info.norm,H,ctx.date):0;
-    const t=isW?Math.max(+tips||0,0):0, pay=Math.max(base-t,0);
+    const t=isW?Math.max(+tips||0,0):0, overH=Math.max(H-info.norm,0), overPay=Math.round(info.over*overH), pay=Math.max(base-t,0)+overPay;
     const ok=H>0&&H<=20&&u.pay_type;
     let calc='';
     if(H>0&&ctx.noMoney){
@@ -288,7 +288,8 @@ function dayForm(el,ctx,onSaved){
       calc=`<div class="slot">
         <div class="row"><div class="grow t">${hm(s)}–${hm(e)}</div><div class="b">${hrs(H)}</div></div>
         ${isW?`<div class="line small"><div>Ставка за день${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>
-               <div class="line small"><div>Чаевые</div><div>− ${money(t)}</div></div>`
+               <div class="line small"><div>Чаевые</div><div>− ${money(t)}</div></div>
+               ${overPay?`<div class="line small"><div>Сверх нормы ${hrs(overH)} × ${money(info.over)}</div><div>+ ${money(overPay)}</div></div>`:''}`
              :`<div class="line small"><div>Ставка дня${short?` · ${hrs(H)} из ${hrs(info.norm)}`:''}</div><div>${money(base)}</div></div>`}
         ${info.amount>0?'':`<div class="small" style="color:var(--warn);margin-top:4px">Оклад ещё не задан. Часы сохранятся, сумма посчитается, когда админ задаст оклад.</div>`}
         ${H>20?`<div class="small" style="color:var(--bad);margin-top:4px">Больше 20 часов — проверьте время</div>`:''}
@@ -333,7 +334,7 @@ async function viewToday(){
     ${locked?'<div class="mut small" style="padding:0 6px">День подтверждён. Изменить может только админ.</div>':''}
     <div class="h2">Мой график на неделю</div><div class="card">${wd.map(ds=>{const p=pm.get(ds);
       return `<div class="line small"><div class="${ds===today?'b':''}">${dlabel(ds)}</div><div class="${p&&!p.off?'b':'mut'}">${p?planText(p).replace('Вых.','выходной'):'—'}</div></div>`}).join('')}</div>`;
-  dayForm($('#form'),{user:{id:st.me.id,name:st.me.name,role_name:st.me.role_name,pay_type:st.me.pay_type,rate:st.me.rate},
+  dayForm($('#form'),{user:{id:st.me.id,name:st.me.name,role_name:st.me.role_name,pay_type:st.me.pay_type,rate:st.me.rate,over_rate:st.me.over_rate},
     date:today,day,plan:pm.get(today)||st.my_plan,readonly:locked},async()=>{await refreshState();render()});
 }
 
@@ -346,6 +347,7 @@ function dayCard(d,showName,actions){
       <span class="pill ${d.status}">${d.status==='pending'?'Ждёт':'✓'}</span></div>
     <div class="line small"><div>${esc(d.role_name)}${short?' <span style="color:var(--warn)">· неполный</span>':''}</div><div>${money(d.base_pay)}</div></div>
     ${w?`<div class="line small"><div>Чаевые</div><div>− ${money(d.tips)}</div></div>`:''}
+    ${+d.over_pay?`<div class="line small"><div>Сверх нормы ${hrs(Math.max(+d.hours-(+d.norm_hours),0))}</div><div>+ ${money(d.over_pay)}</div></div>`:''}
     <div class="line"><div class="b">${w?'От заведения':'К оплате'}</div><div class="b">${+d.amount>0?money(d.pay):'<span style="color:var(--warn)">нет оклада</span>'}</div></div>
     ${w?`<div class="mut small right">всего с чаевыми ${money(+d.pay+(+d.tips))}</div>`:''}
     ${actions&&d.status==='pending'?`<button class="okb wide sm" data-confirm="${d.id}" style="margin-top:6px">Подтвердить</button>`:''}</div>`;
@@ -381,7 +383,7 @@ async function openMyDay(dt){
   const sh=sheet(`<div class="row"><h3 class="grow">${dlabel(dt)}</h3><button class="ghost" id="cls">Закрыть</button></div>
     ${day?`<span class="pill ${day.status}">${day.status==='confirmed'?'Подтверждено':'Ждёт подтверждения'}</span>`:''}<div id="sf"></div>`);
   sh.el.querySelector('#cls').onclick=sh.close;
-  dayForm(sh.el.querySelector('#sf'),{user:{id:st.me.id,name:st.me.name,role_name:st.me.role_name,pay_type:st.me.pay_type,rate:st.me.rate},
+  dayForm(sh.el.querySelector('#sf'),{user:{id:st.me.id,name:st.me.name,role_name:st.me.role_name,pay_type:st.me.pay_type,rate:st.me.rate,over_rate:st.me.over_rate},
     date:dt,day,plan,readonly:day&&day.status==='confirmed'},()=>{sh.close();render()});
 }
 
@@ -407,7 +409,7 @@ async function viewDays(){
   $('#addDay').onclick=openAddDay;
 }
 function userCtx(uid){const u=(S.st.users||[]).find(x=>x.id===uid)||{id:uid};const r=roleOf(u.role_id);
-  return {id:uid,name:u.name,role_name:r?.name,pay_type:r?.pay_type,rate:(+u.rate||0)||(+r?.amount||0)}}
+  return {id:uid,name:u.name,role_name:r?.name,pay_type:r?.pay_type,rate:(+u.rate||0)||(+r?.amount||0),over_rate:+r?.over_rate||0}}
 async function openDayEditor(uid,date,day){
   const sc=await rpc('pw_schedule',{p_token:S.token,p_from:date,p_to:date,p_dept_id:null});
   const plan=sc.plan.find(p=>p.user_id===uid)||null, u=userCtx(uid);
@@ -620,7 +622,7 @@ async function exportXlsx(from,to,btn){
     const DH={font:{bold:true},fill:{fgColor:{rgb:'E8EFFA'}}};
     const C={alignment:{horizontal:'center'}},M={numFmt:'#,##0'},B={font:{bold:true}},BM={font:{bold:true},numFmt:'#,##0'};
     const cell=(v,s)=>({v,t:typeof v==='number'?'n':'s',s});
-    const sumOf=u=>{const ds=days.filter(d=>d.user_id===u.id);return {n:ds.length,h:ds.reduce((a,d)=>a+(+d.hours),0),base:ds.reduce((a,d)=>a+(+d.base_pay),0),
+    const sumOf=u=>{const ds=days.filter(d=>d.user_id===u.id);return {n:ds.length,h:ds.reduce((a,d)=>a+(+d.hours),0),base:ds.reduce((a,d)=>a+(+d.base_pay)+(+d.over_pay||0),0),
       tips:ds.reduce((a,d)=>a+(+d.tips),0),pay:ds.reduce((a,d)=>a+(+d.pay),0),pend:ds.filter(d=>d.status==='pending').reduce((a,d)=>a+(+d.pay),0)}};
     const rateOf=u=>{const r=roleOf(u.role_id);return (+u.rate||0)||(+r?.amount||0)};
     // лист «Табель»
@@ -648,10 +650,10 @@ async function exportXlsx(from,to,btn){
     r.push([cell('Итого',B),cell(''),cell(''),cell(''),cell(T.n,C),cell(Math.round(T.h*100)/100,C),cell(T.base,BM),cell(T.tips,BM),cell(T.pay,BM),cell(T.pend,BM),cell('')]);
     const ws2=XLSX.utils.aoa_to_sheet(r);ws2['!cols']=[{wch:18},{wch:24},{wch:20},{wch:11},{wch:6},{wch:7},{wch:12},{wch:11},{wch:12},{wch:14},{wch:11}];
     // лист «Подробно»
-    const p=[['Дата','Подразделение','Сотрудник','Должность','Пришёл','Ушёл','Часов','Ставка, ֏','Начислено, ֏','Чаевые, ֏','К выплате, ֏','Статус'].map(v=>cell(v,H))];
+    const p=[['Дата','Подразделение','Сотрудник','Должность','Пришёл','Ушёл','Часов','Ставка, ֏','Начислено, ֏','Сверх нормы, ֏','Чаевые, ֏','К выплате, ֏','Статус'].map(v=>cell(v,H))];
     [...days].sort((a,b)=>a.work_date.localeCompare(b.work_date)||a.user_name.localeCompare(b.user_name,'hy')).forEach(d=>
       p.push([cell(fmtD(d.work_date)),cell(d.dept_name||''),cell(d.user_name),cell(d.role_name),cell(hm(d.start_m),C),cell(hm(d.end_m),C),
-        cell(+d.hours,C),cell(+d.amount,M),cell(+d.base_pay,M),cell(+d.tips,M),cell(+d.pay,BM),cell(d.status==='confirmed'?'подтверждён':'ждёт')]));
+        cell(+d.hours,C),cell(+d.amount,M),cell(+d.base_pay,M),cell(+d.over_pay||0,M),cell(+d.tips,M),cell(+d.pay,BM),cell(d.status==='confirmed'?'подтверждён':'ждёт')]));
     const ws3=XLSX.utils.aoa_to_sheet(p);ws3['!cols']=[{wch:10},{wch:16},{wch:24},{wch:20},{wch:8},{wch:8},{wch:7},{wch:11},{wch:12},{wch:10},{wch:12},{wch:12}];
     // лист «График и отклонения»
     const g=[['Дата','Подразделение','Сотрудник','План','Факт','Отклонение'].map(v=>cell(v,H))];
@@ -730,16 +732,18 @@ function roleSheet(r){
     <label class="f">Тип оплаты</label><select id="rt">${Object.entries(PAYTYPE).map(([k,v])=>`<option value="${k}" ${(r?.pay_type||'salary')===k?'selected':''}>${v}</option>`).join('')}</select>
     <label class="f" id="rlbl"></label><input id="rr" type="number" inputmode="numeric" value="${r&&+r.amount?+r.amount:''}">
     <div class="mut small" id="rhint" style="margin-top:4px"></div>
+    <div id="rov"><label class="f">Доплата за час сверх нормы, ֏</label><input id="ro" type="number" inputmode="numeric" value="${r&&+r.over_rate?+r.over_rate:''}" placeholder="0 — без доплаты">
+    <div class="mut small" style="margin-top:4px">Платится за каждый час сверх полного дня, чаевые её не уменьшают.</div></div>
     <label class="f">Порядок в списке</label><input id="rs" type="number" inputmode="numeric" value="${r?.sort??0}">
     <label class="chk"><input type="checkbox" id="ra" ${!r||r.active?'checked':''}> Активна</label>
     <div id="re"></div><button class="pri wide" id="rsv" style="margin-top:12px">Сохранить</button>`);
   const el=sh.el;el.querySelector('#cls').onclick=sh.close;
-  const upd=()=>{const w=el.querySelector('#rt').value==='waiter';
+  const upd=()=>{const w=el.querySelector('#rt').value==='waiter';el.querySelector('#rov').hidden=!w;
     el.querySelector('#rlbl').textContent=w?'Ставка за день по умолчанию, ֏':'Оклад по умолчанию, ֏ (необязательно)';
     el.querySelector('#rhint').textContent='Ставка у каждого сотрудника своя — задаётся в его карточке. Эта сумма подставляется, если у человека ставка не указана.'};
   el.querySelector('#rt').onchange=upd;upd();
   el.querySelector('#rsv').onclick=async()=>{try{await rpc('pw_role_save',{p_token:S.token,p_id:r?.id??null,p_name:el.querySelector('#rn').value,
-      p_pay_type:el.querySelector('#rt').value,p_amount:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_dept_id:+el.querySelector('#rd').value});
+      p_pay_type:el.querySelector('#rt').value,p_amount:+el.querySelector('#rr').value||0,p_active:el.querySelector('#ra').checked,p_sort:+el.querySelector('#rs').value||0,p_dept_id:+el.querySelector('#rd').value,p_over_rate:el.querySelector('#rt').value==='waiter'?(+el.querySelector('#ro').value||0):0});
     sh.close();toast('Сохранено');render()}catch(e){el.querySelector('#re').innerHTML=`<div class="err">${esc(e.message)}</div>`}};
 }
 function userSheet(u){
