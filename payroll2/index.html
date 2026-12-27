@@ -306,7 +306,7 @@ function dayForm(el,ctx,onSaved){
       ${ctx.readonly?`<div class="big">${hm(d.start_m)}–${hm(d.end_m)}</div>`:
        `${plan&&!d?`<button class="wide" id="fplan" style="margin-top:10px">Как в графике: ${planText(plan)}</button>`:''}
         <div class="two"><div><label class="f">Пришёл</label>${timePick('fs',start)}</div><div><label class="f">Ушёл</label>${timePick('fe',end)}</div></div>
-        ${isW?`<label class="f">Чаевые за день, ֏</label><input id="ftips" type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(tips)}">`:''}`}
+        ${isW?`<label class="f">Чаевые за день, ֏</label><input id="ftips" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="0" value="${esc(tips)}">`:''}`}
       ${calc}
       <div id="ferr"></div>
       ${ctx.readonly?'':`<button class="pri wide" id="fsave" style="margin-top:14px" ${ok?'':'disabled'}>${d?'Сохранить изменения':'Сохранить'}</button>
@@ -314,7 +314,9 @@ function dayForm(el,ctx,onSaved){
     if(ctx.readonly)return;
     bindTime('fs',v=>{start=v;draw()},el);bindTime('fe',v=>{end=v;draw()},el);
     const fp=el.querySelector('#fplan');if(fp)fp.onclick=()=>{start=hm(plan.start_m);end=hm(plan.end_m);draw()};
-    const ti=el.querySelector('#ftips');if(ti){ti.oninput=x=>{tips=x.target.value;const c=ti.selectionStart;draw();const n=el.querySelector('#ftips');n.focus();try{n.setSelectionRange(c,c)}catch(e){}}}
+    const ti=el.querySelector('#ftips');if(ti){ti.oninput=()=>{const raw=ti.value,pos=ti.selectionStart??raw.length;
+      const clean=raw.replace(/\D/g,''),caret=raw.slice(0,pos).replace(/\D/g,'').length;tips=clean;draw();
+      const n=el.querySelector('#ftips');n.focus();try{n.setSelectionRange(caret,caret)}catch(e){}}}
     const save=el.querySelector('#fsave');if(save)save.onclick=async()=>{save.disabled=true;
       try{await rpc('pw_save_day',{p_token:S.token,p_user_id:u.id,p_date:ctx.date,p_start:start,p_end:end,p_tips:isW?(+tips||0):0});
         toast('Сохранено');onSaved()}catch(e){el.querySelector('#ferr').innerHTML=`<div class="err">${esc(e.message)}</div>`;save.disabled=false}};
